@@ -22,11 +22,11 @@
     "mocha": "^10.2.0",
     "nodemon": "^3.1.14",
     "prettier": "^3.3.3",
-    "prisma": "^7.10.0",
+    "prisma": "^5.22.0",
     "supertest": "^6.3.4"
   },
   "dependencies": {
-    "@prisma/client": "^7.10.0",
+    "@prisma/client": "^5.22.0",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "dotenv": "^18.0.4",
