@@ -15,3 +15,17 @@ If Auto DevOps is not already enabled for this project, you can [turn it on](htt
 This template has a fully-automated dev setup for [Gitpod](https://docs.gitlab.com/ee/integration/gitpod.html).
 
 If you open this project in Gitpod, you'll get all Node dependencies pre-installed.
+
+---
+
+# Developer Notes
+
+## Database Migrations (Prisma)
+
+Once business logic development begins, you can run migrations against your local database using the following command:
+
+```bash
+npx prisma migrate dev --name init
+```
+
+This will apply the `schema.prisma` definitions to your PostgreSQL database.
