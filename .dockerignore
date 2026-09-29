@@ -1,1 +1,12 @@
 node_modules
+logs
+*.db
+.env
+.git
+.gitignore
+README.md
+docs/
+tests/
+infra/
+.gitlab-ci.yml
+docker-compose.yml

@@ -2,3 +2,7 @@ node_modules
 .env
 *.db
 logs
+
+# Certs
+infra/certs/*.crt
+infra/certs/*.key
