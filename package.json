@@ -1,18 +1,38 @@
 {
-  "name": "demo",
-  "version": "0.0.0",
+  "name": "redes2-capstone-backend",
+  "version": "0.1.0",
   "private": "true",
-  "main": "server.js",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "src/server.js",
   "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
     "test": "mocha --exit tests/*",
-    "start": "node server.js"
+    "lint": "eslint src/",
+    "format": "prettier --write 'src/**/*.{js,json}'",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate dev"
   },
   "license": "MIT",
   "devDependencies": {
+    "eslint": "^8.57.0",
     "mocha": "^10.2.0",
+    "nodemon": "^3.1.14",
+    "prettier": "^3.3.3",
+    "prisma": "^7.10.0",
     "supertest": "^6.3.4"
   },
   "dependencies": {
-    "express": "^4.18.2"
+    "@prisma/client": "^7.10.0",
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.4",
+    "express": "^4.18.2",
+    "jsonwebtoken": "^9.0.3",
+    "socket.io": "^4.8.4",
+    "winston": "^3.19.0"
   }
 }
