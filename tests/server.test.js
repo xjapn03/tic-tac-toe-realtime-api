@@ -1,9 +1,9 @@
-const request = require('supertest');
-const assert = require('assert')
-const app = require('../server');
+import request from 'supertest';
+import assert from 'assert';
+import app from '../src/server.js';
 
 describe('GET /', () => {
-  it('responds responds to the world', async function() {
+  it('responds to the world', async function() {
     const res = await request(app)
       .get('/')
       .set('Accept', 'application/json');
