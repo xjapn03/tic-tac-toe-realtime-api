@@ -15,11 +15,28 @@ export const EVENTS = Object.freeze({
     USERS_ONLINE: 'users:online',
     LOBBY_INVITE_RECEIVED: 'lobby:invite:received',
     LOBBY_INVITE_DECLINED: 'lobby:invite:declined',
+    LOBBY_INVITE_EXPIRED: 'lobby:invite:expired',
     GAME_STARTED: 'game:started',
     GAME_STATE: 'game:state',
     GAME_OVER: 'game:over',
     ERROR: 'error:event',
   },
+});
+
+/**
+ * Common error codes for ERROR event.
+ */
+export const ERROR_CODES = Object.freeze({
+  UNAUTHORIZED: 'UNAUTHORIZED',
+  USER_OFFLINE: 'USER_OFFLINE',
+  USER_BUSY: 'USER_BUSY',
+  INVITE_NOT_FOUND: 'INVITE_NOT_FOUND',
+  INVITE_EXPIRED: 'INVITE_EXPIRED',
+  GAME_NOT_FOUND: 'GAME_NOT_FOUND',
+  NOT_A_PLAYER: 'NOT_A_PLAYER',
+  NOT_YOUR_TURN: 'NOT_YOUR_TURN',
+  INVALID_MOVE: 'INVALID_MOVE',
+  GAME_FINISHED: 'GAME_FINISHED',
 });
 
 // Typedefs for the payloads
@@ -32,6 +49,17 @@ export const EVENTS = Object.freeze({
 /**
  * @typedef {object} InviteResponsePayload
  * @property {string} inviteId - ID of the invitation.
+ */
+
+/**
+ * @typedef {object} InviteExpiredPayload
+ * @property {string} inviteId - ID of the expired invitation.
+ */
+
+/**
+ * @typedef {object} ErrorPayload
+ * @property {string} code - The error code (from ERROR_CODES).
+ * @property {string} message - Human-readable error message.
  */
 
 /**

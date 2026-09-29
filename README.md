@@ -203,3 +203,4 @@ Para demostrar los conocimientos de la materia, puedes usar Wireshark sobre tu i
 - [x] Pipelines de CI (GitLab).
 - [ ] **(Pendiente por el equipo)** Lógica de negocio dentro de los servicios.
 - [ ] **(Pendiente por el equipo)** Frontend en React consumiendo los endpoints y sockets.
+\n## 13. API & WebSockets Contract\n* [REST API Contract](docs/API.md)\n* [WebSocket Events Contract](docs/EVENTS.md)
