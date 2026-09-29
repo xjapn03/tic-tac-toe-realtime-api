@@ -1,19 +1,18 @@
-import express from 'express';
+import http from 'http';
+import app from './app.js';
+import { config } from './config/env.js';
+import { logger } from './config/logger.js';
+// import { createSocketServer } from './realtime/socket.server.js';
 
-const app = express();
+const server = http.createServer(app);
 
-const port = process.env.PORT || 5000;
+// Attach Socket.IO
+// const io = createSocketServer(server);
 
-app.get('/', (req, res) => {
-  return res.status(200).send({
-    message: 'Hello World!',
-  });
-});
-
-if (process.env.NODE_ENV !== 'test') {
-  app.listen(port, () => {
-    console.log('Listening on ' + port);
+if (config.nodeEnv !== 'test') {
+  server.listen(config.port, () => {
+    logger.info(`Server listening on port ${config.port} in ${config.nodeEnv} mode.`);
   });
 }
 
-export default app;
+export default server;
