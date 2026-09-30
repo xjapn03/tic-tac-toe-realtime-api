@@ -16,6 +16,7 @@ Authenticates a user and returns a JWT.
 *   **Body:** `{ "username": "playerX", "password": "secretpassword" }`
 *   **Success Response (200):** `{ "token": "jwt.token.string", "user": { "id": "uuid", "username": "playerX" } }`
 *   **Error Responses:** 
+    *   `400` Bad Request (missing fields)
     *   `401` Unauthorized (invalid credentials)
 
 ### `GET /api/auth/me`
@@ -23,6 +24,19 @@ Retrieves the currently authenticated user's profile. Requires JWT in `Authoriza
 *   **Success Response (200):** `{ "user": { "id": "uuid", "username": "playerX" } }`
 *   **Error Responses:** 
     *   `401` Unauthorized
+
+### Error response body
+Every error response uses the same shape, where `error` is a human readable message:
+
+```json
+{ "error": "Username already taken" }
+```
+
+| Status | Meaning |
+|--------|---------|
+| `400`  | Validation failed, missing fields or username already taken. |
+| `401`  | Missing, malformed, tampered or expired token, or invalid credentials. |
+| `500`  | Unexpected server error (the message is always `Internal Server Error`). |
 
 ## Users
 
