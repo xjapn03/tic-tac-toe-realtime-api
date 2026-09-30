@@ -11,7 +11,7 @@
     "start": "node src/server.js",
     "start:migrate": "prisma migrate deploy && node src/server.js",
     "dev": "nodemon src/server.js",
-    "test": "mocha --exit tests/*",
+    "test": "mocha --recursive --exit tests",
     "lint": "eslint src/",
     "format": "prettier --write 'src/**/*.{js,json}'",
     "prisma:generate": "prisma generate",

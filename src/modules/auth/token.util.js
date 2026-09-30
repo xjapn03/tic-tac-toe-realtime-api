@@ -1,10 +1,14 @@
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import { config } from '../../config/env.js';
+
 /**
  * Hashes a plain text password.
  * @param {string} password - The plain text password.
  * @returns {Promise<string>} The hashed password.
  */
 export const hashPassword = async (password) => {
-  throw new Error('Not implemented');
+  return bcrypt.hash(password, config.bcryptRounds);
 };
 
 /**
@@ -14,7 +18,7 @@ export const hashPassword = async (password) => {
  * @returns {Promise<boolean>} True if match, false otherwise.
  */
 export const verifyPassword = async (password, hash) => {
-  throw new Error('Not implemented');
+  return bcrypt.compare(password, hash);
 };
 
 /**
@@ -23,7 +27,9 @@ export const verifyPassword = async (password, hash) => {
  * @returns {string} The signed JWT token.
  */
 export const signToken = (payload) => {
-  throw new Error('Not implemented');
+  return jwt.sign(payload, config.jwtSecret, {
+    expiresIn: config.jwtExpiresIn,
+  });
 };
 
 /**
@@ -32,5 +38,5 @@ export const signToken = (payload) => {
  * @returns {object} The decoded payload.
  */
 export const verifyToken = (token) => {
-  throw new Error('Not implemented');
+  return jwt.verify(token, config.jwtSecret);
 };
