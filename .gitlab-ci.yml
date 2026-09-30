@@ -30,6 +30,8 @@ test:
     DATABASE_URL: postgresql://postgres:postgres@postgres:5432/capstonedb_test?schema=public
     JWT_SECRET: ci_test_secret_key
   script:
+    # Prisma needs openssl on Alpine to detect the engine target (same as the Dockerfile).
+    - apk add --no-cache openssl
     - npm ci
     - |
       ready=0
