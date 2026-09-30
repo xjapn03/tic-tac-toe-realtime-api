@@ -26,6 +26,7 @@ services:
       - PORT=3000
       - NODE_ENV=production
       - JWT_SECRET=${JWT_SECRET:-super_secret_key}
+    command: npm run start:migrate
     depends_on:
       db:
         condition: service_healthy

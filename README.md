@@ -205,7 +205,7 @@ Para demostrar los conocimientos de la materia, puedes usar Wireshark sobre tu i
 1. Instala dependencias: `npm install`
 2. Copia y edita `.env`: `cp .env.example .env`
 3. Levanta una base de datos Postgres (o usa el docker-compose parcial).
-4. Corre migraciones: `npx prisma migrate dev --name init`
+4. Corre migraciones: `npm run prisma:deploy` (o `npm run prisma:migrate` en desarrollo)
 5. Ejecuta el entorno dev: `npm run dev`
 
 ### Docker (Producción Simulada)
