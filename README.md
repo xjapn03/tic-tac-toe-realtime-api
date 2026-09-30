@@ -1,8 +1,22 @@
 # Tic-Tac-Toe Capstone — Backend (Redes de Computadoras 2)
 
+![Node](https://img.shields.io/badge/node->=20-green) ![Express](https://img.shields.io/badge/express-4.18.2-lightgrey) ![Socket.io](https://img.shields.io/badge/socket.io-4.8.4-black) ![Prisma](https://img.shields.io/badge/prisma-5.22.0-blue)
+
 Proyecto Capstone de la materia "Redes de Computadoras 2" (Jala University). Es un backend en Node.js que proporciona una API REST y un servidor de WebSockets para un juego de Tic-Tac-Toe en tiempo real.
 
-## 1. Objetivos Académicos
+## Stack Tecnológico
+
+Versiones exactas según `package.json`:
+
+*   **Node.js**: `>=20`
+*   **Express**: `^4.18.2`
+*   **Socket.IO**: `^4.8.4`
+*   **Prisma**: `^5.22.0`
+*   **PostgreSQL**: `16-alpine` (vía Docker)
+*   **Mocha**: `^10.2.0`
+*   **ESLint**: `^8.57.0`
+
+## Objetivos Académicos
 Este proyecto demuestra el dominio de los siguientes conceptos clave de la materia:
 - **Modelo Cliente-Servidor:** Aplicación estructurada en frontend y backend separados.
 - **Patrón Event Bus / PubSub:** Comunicación desacoplada en tiempo real usando Socket.IO.
@@ -13,7 +27,7 @@ Este proyecto demuestra el dominio de los siguientes conceptos clave de la mater
 
 ---
 
-## 2. Arquitectura de Red y Contenedores
+## Arquitectura de Red y Contenedores
 
 ```mermaid
 flowchart LR
@@ -30,6 +44,9 @@ flowchart LR
     end
 ```
 
+*Este diagrama muestra el flujo de la red aislada `capstone_net` definida en Docker Compose, en la cual Nginx actúa como Proxy Reverso TLS para enrutar tráfico dinámico hacia Express.*
+
+
 ### Componentes Internos del Backend
 ```mermaid
 flowchart TD
@@ -42,9 +59,12 @@ flowchart TD
     Prisma --> DB[(PostgreSQL)]
 ```
 
+*Se describe la arquitectura interna del servidor: controladores REST y handlers de WebSockets interactúan mutuamente a través del EventBus, el cual orquesta la lógica con los Servicios y el Repositorio de Prisma.*
+
+
 ---
 
-## 3. Secuencia de Autenticación y Conexión (JWT)
+## Secuencia de Autenticación y Conexión (JWT)
 
 ```mermaid
 sequenceDiagram
@@ -66,9 +86,12 @@ sequenceDiagram
     end
 ```
 
+*El proceso de handshake muestra cómo el backend valida el JWT provisto en el inicio de la conexión WebSocket. Si es inválido, rechaza la conexión con `UNAUTHORIZED`.*
+
+
 ---
 
-## 4. Secuencia de Juego (Lobby a Fin de Partida)
+## Secuencia de Juego (Lobby a Fin de Partida)
 
 ```mermaid
 sequenceDiagram
@@ -93,9 +116,12 @@ sequenceDiagram
     S->>P2: game:over {result: 'O_WIN', winner: 'P2'}
 ```
 
+*Aquí podemos observar el ciclo de vida del juego: el backend actúa como broker de las invitaciones y finalmente como Autoridad validando las jugadas y emitiendo el estado final.*
+
+
 ---
 
-## 5. Estados de una Partida (Tic-Tac-Toe Engine)
+## Estados de una Partida (Tic-Tac-Toe Engine)
 
 ```mermaid
 stateDiagram-v2
@@ -107,9 +133,12 @@ stateDiagram-v2
     ABANDONED --> [*]
 ```
 
+*Diagrama de la máquina de estados del motor del Tic-Tac-Toe, controlando que no existan transiciones ilegales durante una partida en curso.*
+
+
 ---
 
-## 6. Modelo de Base de Datos (Entity-Relationship)
+## Modelo de Base de Datos (Entity-Relationship)
 
 ```mermaid
 erDiagram
@@ -139,14 +168,14 @@ erDiagram
 
 ---
 
-## 7. Diagrama de Despliegue de Red
+## Diagrama de Despliegue de Red
 
 El despliegue con `docker-compose` aísla los componentes. **Solo el puerto 443 del Proxy (Nginx) se expone al host local**.
 La base de datos (5432), el backend (3000) y el frontend (80) residen internamente en la subred aislada `172.28.0.0/16`.
 
 ---
 
-## 8. Modelo de Seguridad
+## Modelo de Seguridad
 - **Hash de Contraseñas:** Se usa `bcryptjs` (factor 10) para evitar almacenar texto plano.
 - **Stateless JWT:** No se guardan sesiones en memoria. El servidor valida firmas criptográficas de los tokens emitidos.
 - **TLS (Transport Layer Security):** El proxy inverso Nginx cifra el tráfico HTTP/WS con un certificado autofirmado, previniendo ataques Man-in-the-Middle.
@@ -154,7 +183,7 @@ La base de datos (5432), el backend (3000) y el frontend (80) residen internamen
 
 ---
 
-## 9. Guía de Análisis con Wireshark
+## Guía de Análisis con Wireshark
 
 Para demostrar los conocimientos de la materia, puedes usar Wireshark sobre tu interfaz local (`loopback` o `docker0`).
 
@@ -170,7 +199,7 @@ Para demostrar los conocimientos de la materia, puedes usar Wireshark sobre tu i
 
 ---
 
-## 10. Cómo Levantar el Proyecto
+## Cómo Levantar el Proyecto
 
 ### Local (Desarrollo sin Docker)
 1. Instala dependencias: `npm install`
@@ -186,13 +215,31 @@ Para demostrar los conocimientos de la materia, puedes usar Wireshark sobre tu i
 
 ---
 
-## 11. Convenciones del Equipo (GitFlow & Commits)
-- Ramas: `main` (producción), `develop` (integración), `feature/*` (nuevas características).
-- Commits: Conventional Commits (`feat:`, `chore:`, `fix:`, `refactor:`, `test:`, `docs:`).
+## Convenciones de Equipo
+
+Se sigue el modelo **GitFlow**.
+
+```mermaid
+gitGraph
+    commit
+    branch develop
+    checkout develop
+    commit
+    branch feature/my-feature
+    checkout feature/my-feature
+    commit
+    commit
+    checkout develop
+    merge feature/my-feature
+```
+
+*   **Commits**: Atómicos, en inglés, bajo convención *Conventional Commits* (ej. `feat: add logic`, `fix: handle error`, `docs: update readme`).
+*   **Merge Requests**: Todo código se fusiona a `develop` mediante un MR en GitLab. La política requiere que las pipelines (CI) pasen (Lint, Test, Build) sin forzar *pushes*.
+*   **Linter**: Utilizamos `oxlint` para análisis ultra-rápido en frontend. Es mucho más veloz que ESLint, permitiendo iteraciones ágiles, aunque menos configurable.
 
 ---
 
-## 12. Estado del Proyecto (Checklist)
+## Estado del Proyecto (Checklist)
 - [x] Estructura inicial y dependencias (Express, Socket.IO, Prisma).
 - [x] Esquema de Base de Datos y relaciones (PostgreSQL).
 - [x] Esqueleto de Autenticación (JWT, bcrypt).
@@ -203,4 +250,8 @@ Para demostrar los conocimientos de la materia, puedes usar Wireshark sobre tu i
 - [x] Pipelines de CI (GitLab).
 - [ ] **(Pendiente por el equipo)** Lógica de negocio dentro de los servicios.
 - [ ] **(Pendiente por el equipo)** Frontend en React consumiendo los endpoints y sockets.
-\n## 13. API & WebSockets Contract\n* [REST API Contract](docs/API.md)\n* [WebSocket Events Contract](docs/EVENTS.md)
+- [ ] **(Pendiente por el equipo)** Frontend en React consumiendo los endpoints y sockets.
+
+## API & WebSockets Contract
+* [REST API Contract](docs/API.md)
+* [WebSocket Events Contract](docs/EVENTS.md)
