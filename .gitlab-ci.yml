@@ -20,8 +20,28 @@ lint:
 
 test:
   stage: test
+  services:
+    - name: postgres:16-alpine
+      alias: postgres
+  variables:
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: postgres
+    POSTGRES_DB: capstonedb_test
+    DATABASE_URL: postgresql://postgres:postgres@postgres:5432/capstonedb_test?schema=public
+    JWT_SECRET: ci_test_secret_key
   script:
     - npm ci
+    - |
+      ready=0
+      for attempt in $(seq 1 10); do
+        if npx prisma migrate deploy; then
+          ready=1
+          break
+        fi
+        echo "Waiting for PostgreSQL (attempt ${attempt}/10)..."
+        sleep 3
+      done
+      [ "${ready}" = "1" ]
     - npm test
 
 build:
