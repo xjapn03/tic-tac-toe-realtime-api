@@ -47,7 +47,7 @@ services:
     profiles:
       - tls
     ports:
-      - "443:443"
+      - "${PROXY_HTTPS_PORT:-443}:443"
     volumes:
       - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - ./infra/certs:/etc/nginx/certs:ro
