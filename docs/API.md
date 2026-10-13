@@ -65,6 +65,6 @@ Retrieves the details and final state of a specific game.
 ## Scoreboard
 
 ### `GET /api/scoreboard`
-Public endpoint. Retrieves the global leaderboard ordered by number of wins (descending). Only players with at least one decisive win (`X_WIN`/`O_WIN`) are listed; abandonments do not count as wins.
+Public endpoint. Retrieves the global leaderboard ordered by number of wins (descending). A win counts any finished game with a winner: decisive results (`X_WIN`/`O_WIN`) and forfeits (`ABANDON`, the player who stayed wins). Draws do not count. Only players with at least one win are listed.
 *   **Success Response (200):** `{ "leaderboard": [{ "username": "playerX", "wins": 10 }] }`
 *   If there are no finished games, it responds `200` with an empty `leaderboard`.
