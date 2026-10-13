@@ -47,15 +47,20 @@ Retrieves the list of currently online users.
 
 ## Games
 
+Both endpoints require a JWT in the `Authorization: Bearer <token>` header.
+
 ### `GET /api/games/history`
-Retrieves the match history for the authenticated user.
-*(Note: Implementation pending)*
-*   **Success Response (200):** `{ "games": [...] }`
+Retrieves the match history for the authenticated user (as X or O), most recent first.
+*   **Success Response (200):** `{ "games": [ { "id": "uuid", "playerX": { "id", "username" }, "playerO": { "id", "username" }, "winner": { "id", "username" } | null, "status": "IN_PROGRESS|FINISHED|ABANDONED", "result": "X_WIN|O_WIN|DRAW|ABANDON|null", "board": [...], "startedAt": "...", "endedAt": "...|null" } ] }`
+*   **Error Responses:**
+    *   `401` Unauthorized
 
 ### `GET /api/games/:id`
 Retrieves the details and final state of a specific game.
-*(Note: Implementation pending)*
 *   **Success Response (200):** `{ "game": { "id": "uuid", "board": [...], ... } }`
+*   **Error Responses:**
+    *   `401` Unauthorized
+    *   `404` Game not found
 
 ## Scoreboard
 
