@@ -241,16 +241,24 @@ gitGraph
 
 ## Estado del Proyecto (Checklist)
 - [x] Estructura inicial y dependencias (Express, Socket.IO, Prisma).
-- [x] Esquema de Base de Datos y relaciones (PostgreSQL).
-- [x] Esqueleto de Autenticación (JWT, bcrypt).
-- [x] Infraestructura WebSockets (EventBus, Middleware).
-- [x] Esqueleto del Motor del Juego (Tic-Tac-Toe puro).
-- [x] Módulos de Lobby, Usuarios Online y Ranking de Scoreboard.
-- [x] Dockerización y Proxy Inverso con Nginx (TLS).
-- [x] Pipelines de CI (GitLab).
-- [ ] **(Pendiente por el equipo)** Lógica de negocio dentro de los servicios.
-- [ ] **(Pendiente por el equipo)** Frontend en React consumiendo los endpoints y sockets.
-- [ ] **(Pendiente por el equipo)** Frontend en React consumiendo los endpoints y sockets.
+- [x] Esquema de Base de Datos y migraciones (PostgreSQL).
+- [x] Autenticación REST completa (`register` / `login` / `me`) con bcrypt + JWT.
+- [x] Servidor Socket.IO con handshake JWT autenticado.
+- [x] Motor Tic-Tac-Toe puro (`createInitialState` / `isValidMove` / `applyMove` / `checkWinner` / `isDraw` / `forfeit`) con tests.
+- [x] Persistencia de partidas (`game.repository`) + endpoints REST de historial.
+- [x] Scoreboard global (`GET /api/scoreboard`); las victorias por abandono cuentan para quien se quedó.
+- [x] Dockerización, proxy inverso Nginx (TLS) y **despliegue en Azure**.
+- [x] Pipelines de CI/CD (GitLab) + runner self-managed en la VM.
+- [ ] **(Pendiente)** Handlers realtime de presencia, lobby y juego (T-06 / T-07 / T-08).
+- [ ] **(Pendiente)** UI del juego (T-09) y vista de Scoreboard (T-11B) en el frontend.
+- [ ] **(Pendiente)** Pruebas E2E multijugador (T-13) y análisis Wireshark (T-14).
+
+## Despliegue (Azure)
+
+- **URL pública:** `https://68.211.88.170` (certificado **autofirmado** → el navegador mostrará un aviso; es esperado).
+- **Health:** `https://68.211.88.170/health` → `{"status":"OK"}`.
+- **Flujo CD:** el pipeline de `main` corre `lint → test → build → publish → deploy`. El job **`deploy_to_azure` es manual** (environment `production`).
+- **Documentación relacionada:** [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/CI.md](docs/CI.md) y [docs/RUNNERS.md](docs/RUNNERS.md).
 
 ## API & WebSockets Contract
 * [REST API Contract](docs/API.md)

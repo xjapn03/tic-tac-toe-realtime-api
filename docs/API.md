@@ -2,6 +2,8 @@
 
 This document outlines the available REST endpoints in the Tic-Tac-Toe Capstone Backend.
 
+> **Base URL (dev):** `http://localhost:3000`. **Producción (VM):** `https://68.211.88.170` a través del proxy Nginx TLS (el frontend usa rutas relativas `/api/...`).
+
 ## Authentication
 
 ### `POST /api/auth/register`

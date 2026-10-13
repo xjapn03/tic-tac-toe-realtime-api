@@ -6,3 +6,6 @@ logs
 # Certs
 infra/certs/*.crt
 infra/certs/*.key
+
+# Local tooling cache (skill registry)
+.atl/
