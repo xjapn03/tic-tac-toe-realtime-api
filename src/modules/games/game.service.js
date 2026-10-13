@@ -1,39 +1,213 @@
+import prisma from '../../db/prisma.js';
+import { ERROR_CODES } from '../../realtime/events.js';
+import { TicTacToeEngine } from './tictactoe.engine.js';
+import * as gameRepository from './game.repository.js';
+
 /**
- * Creates a new game.
- * @param {string} playerXId
- * @param {string} playerOId
- * @returns {Promise<object>} The new game object.
+ * Domain error for game failures. Carries a WebSocket error `code` so the
+ * handler can surface it through `error:event`.
  */
-export const createGame = async (playerXId, playerOId) => {
-  throw new Error('Not implemented');
+export class GameError extends Error {
+  /**
+   * @param {string} code - One of ERROR_CODES.
+   * @param {string} message - Human readable message.
+   */
+  constructor(code, message) {
+    super(message);
+    this.name = 'GameError';
+    this.code = code;
+  }
+}
+
+/**
+ * Active games kept in memory for fast turn resolution, keyed by game id.
+ * The DB holds the authoritative row (created on start, finished on end);
+ * the board between moves lives here to avoid a write per move.
+ * @type {Map<string, {id: string, playerX: {id: string, username: string}, playerO: {id: string, username: string}, state: import('./tictactoe.engine.js').GameState}>}
+ */
+const activeGames = new Map();
+
+/**
+ * Returns the player entry for a mark.
+ * @param {object} game - The active game.
+ * @param {'X'|'O'} mark - The board mark.
+ * @returns {{id: string, username: string}} The player.
+ */
+const playerForMark = (game, mark) => (mark === 'X' ? game.playerX : game.playerO);
+
+/**
+ * Resolves the mark a user plays in a game.
+ * @param {object} game - The active game.
+ * @param {string} userId - The user id.
+ * @returns {'X'|'O'|null} The mark, or null when the user is not a player.
+ */
+const markForUser = (game, userId) => {
+  if (game.playerX.id === userId) {
+    return 'X';
+  }
+  if (game.playerO.id === userId) {
+    return 'O';
+  }
+  return null;
 };
 
 /**
- * Gets game details.
- * @param {string} gameId
- * @returns {Promise<object>}
+ * Maps a finished game state to the winning user (if any).
+ * @param {object} game - The active game.
+ * @param {import('./tictactoe.engine.js').GameState} state - The final state.
+ * @returns {{winnerId: string|null, winnerUsername: string|null}} The winner.
  */
-export const getGame = async (gameId) => {
-  throw new Error('Not implemented');
+const resolveWinner = (game, state) => {
+  if (state.result === 'X_WIN') {
+    return { winnerId: game.playerX.id, winnerUsername: game.playerX.username };
+  }
+  if (state.result === 'O_WIN') {
+    return { winnerId: game.playerO.id, winnerUsername: game.playerO.username };
+  }
+  if (state.result === 'ABANDON' && state.winner) {
+    const winner = playerForMark(game, state.winner);
+    return { winnerId: winner.id, winnerUsername: winner.username };
+  }
+  return { winnerId: null, winnerUsername: null };
 };
+
+/**
+ * Persists the final outcome of a game.
+ * @param {object} game - The active game.
+ * @param {string} status - FINISHED or ABANDONED.
+ * @returns {Promise<{winnerId: string|null, winnerUsername: string|null}>} The winner.
+ */
+const persistFinish = async (game, status) => {
+  const winner = resolveWinner(game, game.state);
+
+  await gameRepository.finish(
+    game.id,
+    status,
+    game.state.result,
+    winner.winnerId,
+    game.state.board
+  );
+
+  return winner;
+};
+
+/**
+ * Creates a new game, persisting it as IN_PROGRESS and tracking it in memory.
+ * @param {string} playerXId - The inviter id (plays X).
+ * @param {string} playerOId - The invitee id (plays O).
+ * @returns {Promise<object>} The active game.
+ */
+export const createGame = async (playerXId, playerOId) => {
+  const users = await prisma.user.findMany({
+    where: { id: { in: [playerXId, playerOId] } },
+    select: { id: true, username: true },
+  });
+  const byId = new Map(users.map((user) => [user.id, user]));
+
+  const playerX = byId.get(playerXId);
+  const playerO = byId.get(playerOId);
+
+  if (!playerX || !playerO) {
+    throw new GameError(ERROR_CODES.NOT_A_PLAYER, 'Player not found');
+  }
+
+  const state = TicTacToeEngine.createInitialState();
+  const game = await gameRepository.create(playerXId, playerOId, state.board);
+
+  const activeGame = {
+    id: game.id,
+    playerX: { id: playerX.id, username: playerX.username },
+    playerO: { id: playerO.id, username: playerO.username },
+    state,
+  };
+
+  activeGames.set(game.id, activeGame);
+
+  return activeGame;
+};
+
+/**
+ * Gets a tracked game.
+ * @param {string} gameId - The game id.
+ * @returns {Promise<object|null>} The game, or null if unknown.
+ */
+export const getGame = async (gameId) => activeGames.get(gameId) ?? null;
 
 /**
  * Handles a player's move.
- * @param {string} gameId
- * @param {string} userId
- * @param {number} position
- * @returns {Promise<object>} The new game state.
+ * @param {string} gameId - The game id.
+ * @param {string} userId - The playing user id.
+ * @param {number} position - The board position (0-8).
+ * @returns {Promise<{game: object, finished: boolean}>} The updated game.
+ * @throws {GameError} GAME_NOT_FOUND, NOT_A_PLAYER, GAME_FINISHED, NOT_YOUR_TURN or INVALID_MOVE.
  */
 export const handleMove = async (gameId, userId, position) => {
-  throw new Error('Not implemented');
+  const game = activeGames.get(gameId);
+
+  if (!game) {
+    throw new GameError(ERROR_CODES.GAME_NOT_FOUND, 'Game not found');
+  }
+
+  const mark = markForUser(game, userId);
+
+  if (!mark) {
+    throw new GameError(ERROR_CODES.NOT_A_PLAYER, 'You are not a player in this game');
+  }
+
+  if (game.state.status !== 'IN_PROGRESS') {
+    throw new GameError(ERROR_CODES.GAME_FINISHED, 'Game already finished');
+  }
+
+  const result = TicTacToeEngine.applyMove(game.state, position, mark);
+
+  if (!result.valid) {
+    throw new GameError(result.error ?? ERROR_CODES.INVALID_MOVE, 'Invalid move');
+  }
+
+  game.state = result.newState;
+
+  if (game.state.status === 'FINISHED') {
+    await persistFinish(game, 'FINISHED');
+    return { game, finished: true };
+  }
+
+  return { game, finished: false };
 };
 
 /**
- * Handles player disconnection (forfeit).
- * @param {string} gameId
- * @param {string} userId
- * @returns {Promise<object>} The new game state.
+ * Handles a player leaving (forfeit). The opponent is granted the win.
+ * @param {string} gameId - The game id.
+ * @param {string} userId - The leaving user id.
+ * @returns {Promise<{game: object, finished: boolean}>} The updated game.
+ * @throws {GameError} GAME_NOT_FOUND, NOT_A_PLAYER or GAME_FINISHED.
  */
 export const handleDisconnect = async (gameId, userId) => {
-  throw new Error('Not implemented');
+  const game = activeGames.get(gameId);
+
+  if (!game) {
+    throw new GameError(ERROR_CODES.GAME_NOT_FOUND, 'Game not found');
+  }
+
+  const mark = markForUser(game, userId);
+
+  if (!mark) {
+    throw new GameError(ERROR_CODES.NOT_A_PLAYER, 'You are not a player in this game');
+  }
+
+  if (game.state.status !== 'IN_PROGRESS') {
+    throw new GameError(ERROR_CODES.GAME_FINISHED, 'Game already finished');
+  }
+
+  game.state = TicTacToeEngine.forfeit(game.state, mark);
+  await persistFinish(game, 'ABANDONED');
+
+  return { game, finished: true };
+};
+
+/**
+ * Clears tracked games. Only intended for tests.
+ * @returns {void}
+ */
+export const clearGames = () => {
+  activeGames.clear();
 };
