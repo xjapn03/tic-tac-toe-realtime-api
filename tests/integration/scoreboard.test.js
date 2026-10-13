@@ -125,7 +125,7 @@ describe('Scoreboard REST API (integration)', function () {
       ]);
     });
 
-    it('should not count abandoned games as wins', async () => {
+    it('should count abandoned games as wins for the player who stayed', async () => {
       // Arrange
       const winner = await createUser('abandw');
       const leaver = await createUser('abandl');
@@ -137,7 +137,7 @@ describe('Scoreboard REST API (integration)', function () {
       // Assert
       assert.equal(res.status, 200);
       const entry = res.body.leaderboard.find((item) => item.username === winner.username);
-      assert.equal(entry, undefined);
+      assert.deepEqual(entry, { username: winner.username, wins: 1 });
     });
 
     it('should only expose username and wins for each entry', async () => {
