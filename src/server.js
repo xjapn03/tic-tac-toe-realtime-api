@@ -2,12 +2,12 @@ import http from 'http';
 import app from './app.js';
 import { config } from './config/env.js';
 import { logger } from './config/logger.js';
-// import { createSocketServer } from './realtime/socket.server.js';
+import { createSocketServer } from './realtime/socket.server.js';
 
 const server = http.createServer(app);
 
-// Attach Socket.IO
-// const io = createSocketServer(server);
+// Attach the JWT-authenticated Socket.IO server to the shared HTTP server.
+createSocketServer(server);
 
 if (config.nodeEnv !== 'test') {
   server.listen(config.port, () => {
