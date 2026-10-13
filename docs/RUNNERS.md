@@ -1,8 +1,8 @@
-# Runners — Fedora, Azure y GitLab compartidos
+# Runners — VM de Azure y GitLab compartidos
 
-Este documento explica cómo montar **runners propios** para que los jobs de CI
-corran en tu Fedora, en la VM de Azure **o** en los shared runners de GitLab,
-con **fallback automático** entre ellos.
+Este documento explica cómo montar un **runner propio** (en la VM de Azure) para
+que los jobs de CI corran sin depender de los shared runners de GitLab, con
+**fallback automático** entre ambos.
 
 ## Idea clave: jobs sin tags + `run_untagged`
 
@@ -21,7 +21,7 @@ El token **no** es un secreto de aplicación: se genera en GitLab al crear el ru
 
 1. En GitLab: **grupo `personal854901/capstone` → Build → Runners → New group runner**.
    (Usar el **grupo** para que sirva a los dos repos, backend y frontend.)
-2. Elegir plataforma **Linux**, y crear el runner.
+2. Elegir plataforma **Linux** y crear el runner.
 3. GitLab muestra un **authentication token** (empieza por `glrt-...`). Cópialo.
 4. Ese token es lo que pasas a `infra/runner/register-runner.sh` (variable
    `RUNNER_TOKEN`). No se vuelve a mostrar, pero puedes regenerarlo desde la misma página.
@@ -32,31 +32,6 @@ El token **no** es un secreto de aplicación: se genera en GitLab al crear el ru
   que necesita el servicio `docker:dind` de los jobs `build`/`publish`).
 - `gitlab-runner` instalado.
 - Salida a `https://gitlab.com` por 443.
-
-## Fedora 44 (tu PC)
-
-```bash
-# 1) Docker CE (requiere sudo). El script detecta si ya está y no repite.
-sudo bash infra/runner/install-docker-fedora.sh
-
-# 2) gitlab-runner (repo oficial)
-curl -L "https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.rpm.sh" | sudo bash
-sudo dnf install -y gitlab-runner
-
-# 3) Registrar (pega el token del grupo)
-sudo RUNNER_TOKEN="glrt-XXXXXXXX" bash infra/runner/register-runner.sh fedora-juan
-
-# 4) Verificar
-sudo gitlab-runner list
-sudo gitlab-runner verify
-```
-
-> **Nota Fedora / podman:** en tu equipo `docker` es en realidad el emulador de
-> podman (`podman-docker`). `install-docker-fedora.sh` instala **Docker CE real** y
-> elimina `podman-docker` (podman sigue instalado, solo se quita el alias `docker`).
-> Si prefieres no tocar podman, la alternativa es un runner con executor
-> `docker` apuntando al socket de podman con `DOCKER_HOST`, pero **el servicio
-> `docker:dind` no funciona rootless**, por eso se recomienda Docker CE.
 
 ## VM de Azure (Ubuntu LTS)
 
@@ -69,11 +44,12 @@ sudo usermod -aG docker "$USER"   # cierra sesión y vuelve a entrar
 curl -L "https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh" | sudo bash
 sudo apt-get install -y gitlab-runner
 
-# 3) Registrar (mismo token de grupo; otro runner)
+# 3) Registrar (token del grupo, ver arriba)
 sudo RUNNER_TOKEN="glrt-XXXXXXXX" bash infra/runner/register-runner.sh azure-vm
 
 # 4) Verificar
 sudo gitlab-runner list
+sudo gitlab-runner verify
 ```
 
 > La VM **no** necesita puertos entrantes para el runner (solo salida 443 a
@@ -88,7 +64,7 @@ concurrent = 2
 check_interval = 3
 
 [[runners]]
-  name = "fedora-juan"
+  name = "azure-vm"
   url = "https://gitlab.com"
   token = "glrt-XXXXXXXX"
   executor = "docker"
@@ -105,4 +81,4 @@ check_interval = 3
 - Estado de tus runners: **grupo → Build → Runners**.
 - Si un job sigue en `pending`: revisar que el runner esté **online** y con
   `run_untagged = true`; revisar la cuota de shared runners en *Usage Quotas*.
-- Logs del runner: `journalctl -u gitlab-runner -f` (Fedora) o `sudo gitlab-runner --debug run`.
+- Logs del runner: `journalctl -u gitlab-runner -f` o `sudo gitlab-runner --debug run`.
