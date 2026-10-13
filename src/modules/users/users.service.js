@@ -52,6 +52,13 @@ export const listOnline = async () =>
   Array.from(onlineUsers.values(), ({ id, username }) => ({ id, username }));
 
 /**
+ * Tells whether a user has at least one active socket.
+ * @param {string} userId - The database user id.
+ * @returns {boolean} True when the user is online.
+ */
+export const isOnline = (userId) => onlineUsers.has(userId);
+
+/**
  * Clears the registry. Only intended for tests.
  * @returns {void}
  */
