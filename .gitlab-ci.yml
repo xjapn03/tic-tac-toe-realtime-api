@@ -136,20 +136,29 @@ deploy_to_azure:
     - chmod 700 ~/.ssh
     - ssh-keyscan -H "$AZURE_HOST" >> ~/.ssh/known_hosts
   script:
-    - ssh "$AZURE_USER@$AZURE_HOST" "mkdir -p /opt/capstone"
+    # Prepare the deployment directory (compose file, nginx config and certs).
+    - ssh "$AZURE_USER@$AZURE_HOST" "mkdir -p /opt/capstone/infra/nginx /opt/capstone/infra/certs"
     - scp docker-compose.prod.yml "$AZURE_USER@$AZURE_HOST:/opt/capstone/docker-compose.yml"
-    - ssh "$AZURE_USER@$AZURE_HOST" "cd /opt/capstone && 
-        echo 'CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE' > .env &&
-        echo 'BACKEND_VERSION=$CI_COMMIT_SHORT_SHA' >> .env &&
-        echo 'FRONTEND_VERSION=$CI_COMMIT_SHORT_SHA' >> .env &&
-        echo 'POSTGRES_USER=$POSTGRES_USER' >> .env &&
-        echo 'POSTGRES_PASSWORD=$POSTGRES_PASSWORD' >> .env &&
-        echo 'POSTGRES_DB=$POSTGRES_DB' >> .env &&
-        echo 'DATABASE_URL=$DATABASE_URL' >> .env &&
-        echo 'JWT_SECRET=$JWT_SECRET' >> .env &&
-        echo 'CORS_ORIGIN=$CORS_ORIGIN' >> .env &&
-        docker compose pull &&
-        docker compose up -d --remove-orphans"
+    - scp infra/nginx/nginx.conf "$AZURE_USER@$AZURE_HOST:/opt/capstone/infra/nginx/nginx.conf"
+    # Self-signed certificate on first deploy (documented risk; use Let's Encrypt with a domain).
+    - |
+      ssh "$AZURE_USER@$AZURE_HOST" 'cd /opt/capstone && if [ ! -f infra/certs/server.crt ]; then openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout infra/certs/server.key -out infra/certs/server.crt -subj "/CN='"$AZURE_HOST"'"; fi'
+    # Build the production .env (values expanded) and copy it to the VM.
+    - |
+      cat > deploy.env <<EOF
+      BACKEND_IMAGE=$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHORT_SHA
+      FRONTEND_IMAGE=$FRONTEND_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+      POSTGRES_USER=$POSTGRES_USER
+      POSTGRES_PASSWORD=$POSTGRES_PASSWORD
+      POSTGRES_DB=$POSTGRES_DB
+      DATABASE_URL=$DATABASE_URL
+      JWT_SECRET=$JWT_SECRET
+      CORS_ORIGIN=$CORS_ORIGIN
+      EOF
+    - scp deploy.env "$AZURE_USER@$AZURE_HOST:/opt/capstone/.env"
+    # Authenticate against the registry with the group deploy token, then pull and start.
+    - |
+      ssh "$AZURE_USER@$AZURE_HOST" "cd /opt/capstone && echo '$REGISTRY_DEPLOY_TOKEN' | docker login -u '$REGISTRY_DEPLOY_USER' --password-stdin '$CI_REGISTRY' && docker compose pull && docker compose up -d --remove-orphans"
   environment:
     name: production
     url: https://$AZURE_HOST
