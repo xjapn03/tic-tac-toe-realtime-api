@@ -1,14 +1,11 @@
 import prisma from '../../db/prisma.js';
 
 /**
- * Result values that count as a victory for the scoreboard.
- * Forfeits (ABANDON) are intentionally excluded, matching the issue criteria:
- * only decisive X_WIN / O_WIN results add to a player's win count.
- */
-const WINNING_RESULTS = ['X_WIN', 'O_WIN'];
-
-/**
  * Gets the global ranking of players based on wins.
+ *
+ * A "win" is any finished game where `winnerId` is set: this covers decisive
+ * results (`X_WIN`/`O_WIN`) **and** forfeits (`ABANDON`), where the player who
+ * stayed is the winner. Draws have `winnerId === null` and are excluded.
  *
  * Uses a single aggregation query (`groupBy winnerId`) plus one lookup of the
  * usernames, so the cost does not grow with the number of games. Only players
@@ -21,7 +18,6 @@ export const getRanking = async () => {
     by: ['winnerId'],
     where: {
       winnerId: { not: null },
-      result: { in: WINNING_RESULTS },
     },
     _count: { _all: true },
   });
