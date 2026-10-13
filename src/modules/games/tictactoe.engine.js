@@ -12,7 +12,8 @@
  * @property {Board} board
  * @property {'X'|'O'} currentTurn
  * @property {'IN_PROGRESS'|'FINISHED'|'ABANDONED'} status
- * @property {'X_WIN'|'O_WIN'|'DRAW'|null} result
+ * @property {'X_WIN'|'O_WIN'|'DRAW'|'ABANDON'|null} result
+ * @property {'X'|'O'|null} [winner] - Present only on a forfeit state.
  */
 
 /**
@@ -22,35 +23,118 @@
  * @property {GameState} [newState] - The new state if valid.
  */
 
+const BOARD_SIZE = 9;
+
+/**
+ * The 8 possible winning lines: 3 rows, 3 columns and 2 diagonals.
+ */
+const WINNING_LINES = [
+  [0, 1, 2],
+  [3, 4, 5],
+  [6, 7, 8],
+  [0, 3, 6],
+  [1, 4, 7],
+  [2, 5, 8],
+  [0, 4, 8],
+  [2, 4, 6],
+];
+
 export class TicTacToeEngine {
   /**
    * Creates the initial game state.
+   * X always plays first.
    * @returns {GameState}
    */
   static createInitialState() {
-    throw new Error('Not implemented');
+    return {
+      board: Array(BOARD_SIZE).fill(null),
+      currentTurn: 'X',
+      status: 'IN_PROGRESS',
+      result: null,
+    };
   }
 
   /**
    * Checks if a move is valid.
+   * A move is valid when the game is in progress, it is the player's turn and
+   * the target cell exists and is empty.
    * @param {GameState} state
    * @param {number} position
    * @param {Mark} playerMark
    * @returns {boolean}
    */
   static isValidMove(state, position, playerMark) {
-    throw new Error('Not implemented');
+    if (state.status !== 'IN_PROGRESS') {
+      return false;
+    }
+    if (playerMark !== state.currentTurn) {
+      return false;
+    }
+    if (!Number.isInteger(position) || position < 0 || position >= BOARD_SIZE) {
+      return false;
+    }
+    return state.board[position] === null;
   }
 
   /**
    * Applies a move and returns the new state.
+   * Never mutates the received state: a new board array is always produced.
    * @param {GameState} state
    * @param {number} position
    * @param {Mark} playerMark
    * @returns {MoveResult}
    */
   static applyMove(state, position, playerMark) {
-    throw new Error('Not implemented');
+    if (state.status !== 'IN_PROGRESS') {
+      return { valid: false, error: 'GAME_FINISHED' };
+    }
+    if (playerMark !== state.currentTurn) {
+      return { valid: false, error: 'NOT_YOUR_TURN' };
+    }
+    if (!Number.isInteger(position) || position < 0 || position >= BOARD_SIZE) {
+      return { valid: false, error: 'INVALID_MOVE' };
+    }
+    if (state.board[position] !== null) {
+      return { valid: false, error: 'INVALID_MOVE' };
+    }
+
+    const nextBoard = state.board.slice();
+    nextBoard[position] = playerMark;
+
+    const winner = TicTacToeEngine.checkWinner(nextBoard);
+    if (winner) {
+      return {
+        valid: true,
+        newState: {
+          board: nextBoard,
+          currentTurn: state.currentTurn,
+          status: 'FINISHED',
+          result: `${winner}_WIN`,
+        },
+      };
+    }
+
+    if (TicTacToeEngine.isDraw(nextBoard)) {
+      return {
+        valid: true,
+        newState: {
+          board: nextBoard,
+          currentTurn: state.currentTurn,
+          status: 'FINISHED',
+          result: 'DRAW',
+        },
+      };
+    }
+
+    return {
+      valid: true,
+      newState: {
+        board: nextBoard,
+        currentTurn: playerMark === 'X' ? 'O' : 'X',
+        status: 'IN_PROGRESS',
+        result: null,
+      },
+    };
   }
 
   /**
@@ -59,7 +143,7 @@ export class TicTacToeEngine {
    * @returns {Mark}
    */
   static getCurrentTurn(state) {
-    throw new Error('Not implemented');
+    return state.currentTurn;
   }
 
   /**
@@ -68,25 +152,41 @@ export class TicTacToeEngine {
    * @returns {Mark} The winner's mark, or null.
    */
   static checkWinner(board) {
-    throw new Error('Not implemented');
+    for (const [a, b, c] of WINNING_LINES) {
+      if (board[a] !== null && board[a] === board[b] && board[a] === board[c]) {
+        return board[a];
+      }
+    }
+    return null;
   }
 
   /**
    * Checks if the board is a draw.
+   * A draw means the board is full and nobody won.
    * @param {Board} board
    * @returns {boolean}
    */
   static isDraw(board) {
-    throw new Error('Not implemented');
+    const full = board.every((cell) => cell !== null);
+    return full && TicTacToeEngine.checkWinner(board) === null;
   }
 
   /**
    * Handles a forfeit (abandoned game).
+   * The player who left loses and the opponent is granted the win, so the
+   * caller can persist the correct winner without inspecting the board.
    * @param {GameState} state
    * @param {Mark} playerWhoLeft
    * @returns {GameState}
    */
   static forfeit(state, playerWhoLeft) {
-    throw new Error('Not implemented');
+    const winner = playerWhoLeft === 'X' ? 'O' : 'X';
+    return {
+      board: state.board.slice(),
+      currentTurn: state.currentTurn,
+      status: 'ABANDONED',
+      result: 'ABANDON',
+      winner,
+    };
   }
 }
