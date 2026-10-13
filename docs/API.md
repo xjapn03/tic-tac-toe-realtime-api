@@ -1,0 +1,70 @@
+# REST API Contract
+
+This document outlines the available REST endpoints in the Tic-Tac-Toe Capstone Backend.
+
+## Authentication
+
+### `POST /api/auth/register`
+Creates a new user.
+*   **Body:** `{ "username": "playerX", "password": "secretpassword" }`
+*   **Success Response (201):** `{ "token": "jwt.token.string", "user": { "id": "uuid", "username": "playerX" } }`
+*   **Error Responses:** 
+    *   `400` Bad Request (missing fields, username taken)
+
+### `POST /api/auth/login`
+Authenticates a user and returns a JWT.
+*   **Body:** `{ "username": "playerX", "password": "secretpassword" }`
+*   **Success Response (200):** `{ "token": "jwt.token.string", "user": { "id": "uuid", "username": "playerX" } }`
+*   **Error Responses:** 
+    *   `400` Bad Request (missing fields)
+    *   `401` Unauthorized (invalid credentials)
+
+### `GET /api/auth/me`
+Retrieves the currently authenticated user's profile. Requires JWT in `Authorization: Bearer <token>` header.
+*   **Success Response (200):** `{ "user": { "id": "uuid", "username": "playerX" } }`
+*   **Error Responses:** 
+    *   `401` Unauthorized
+
+### Error response body
+Every error response uses the same shape, where `error` is a human readable message:
+
+```json
+{ "error": "Username already taken" }
+```
+
+| Status | Meaning |
+|--------|---------|
+| `400`  | Validation failed, missing fields or username already taken. |
+| `401`  | Missing, malformed, tampered or expired token, or invalid credentials. |
+| `500`  | Unexpected server error (the message is always `Internal Server Error`). |
+
+## Users
+
+### `GET /api/users/online`
+Retrieves the list of currently online users.
+*(Note: Implementation pending)*
+*   **Success Response (200):** `{ "users": [{ "id": "uuid", "username": "playerX" }] }`
+
+## Games
+
+Both endpoints require a JWT in the `Authorization: Bearer <token>` header.
+
+### `GET /api/games/history`
+Retrieves the match history for the authenticated user (as X or O), most recent first.
+*   **Success Response (200):** `{ "games": [ { "id": "uuid", "playerX": { "id", "username" }, "playerO": { "id", "username" }, "winner": { "id", "username" } | null, "status": "IN_PROGRESS|FINISHED|ABANDONED", "result": "X_WIN|O_WIN|DRAW|ABANDON|null", "board": [...], "startedAt": "...", "endedAt": "...|null" } ] }`
+*   **Error Responses:**
+    *   `401` Unauthorized
+
+### `GET /api/games/:id`
+Retrieves the details and final state of a specific game.
+*   **Success Response (200):** `{ "game": { "id": "uuid", "board": [...], ... } }`
+*   **Error Responses:**
+    *   `401` Unauthorized
+    *   `404` Game not found
+
+## Scoreboard
+
+### `GET /api/scoreboard`
+Public endpoint. Retrieves the global leaderboard ordered by number of wins (descending). A win counts any finished game with a winner: decisive results (`X_WIN`/`O_WIN`) and forfeits (`ABANDON`, the player who stayed wins). Draws do not count. Only players with at least one win are listed.
+*   **Success Response (200):** `{ "leaderboard": [{ "username": "playerX", "wins": 10 }] }`
+*   If there are no finished games, it responds `200` with an empty `leaderboard`.

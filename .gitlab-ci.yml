@@ -1,0 +1,167 @@
+image: node:20-alpine
+
+stages:
+  - lint
+  - test
+  - build
+  - publish
+  - deploy
+
+variables:
+  NODE_ENV: test
+
+# Only run pipelines for merge requests and for pushes to the long-lived
+# branches. A feature-branch push is already covered by its MR pipeline, so
+# this avoids running (and consuming compute minutes for) the same jobs twice.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "develop"
+
+# Cache keyed by the lockfile so the cache is only invalidated when
+# dependencies actually change.
+cache:
+  key:
+    files:
+      - package-lock.json
+  paths:
+    - node_modules/
+
+# Rules reused by the continuous-integration jobs.
+.ci_rules: &ci_rules
+  - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  - if: $CI_COMMIT_BRANCH == "main"
+  - if: $CI_COMMIT_BRANCH == "develop"
+
+# Transient infrastructure failures (shared runner/Gitaly) should not fail the
+# pipeline. `script_failure` is only retried on the idempotent build job.
+.retry_infra: &retry_infra
+  max: 2
+  when:
+    - runner_system_failure
+    - stuck_or_timeout_failure
+    - unknown_failure
+
+lint:
+  stage: lint
+  interruptible: true
+  rules: *ci_rules
+  retry: *retry_infra
+  script:
+    - npm ci
+    - npm run lint
+
+test:
+  stage: test
+  interruptible: true
+  needs: []
+  rules: *ci_rules
+  retry: *retry_infra
+  services:
+    - name: postgres:16-alpine
+      alias: postgres
+  variables:
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: postgres
+    POSTGRES_DB: capstonedb_test
+    DATABASE_URL: postgresql://postgres:postgres@postgres:5432/capstonedb_test?schema=public
+    JWT_SECRET: ci_test_secret_key
+  script:
+    # Prisma needs openssl on Alpine to detect the engine target (same as the Dockerfile).
+    - apk add --no-cache openssl
+    - npm ci
+    - |
+      ready=0
+      for attempt in $(seq 1 10); do
+        if npx prisma migrate deploy; then
+          ready=1
+          break
+        fi
+        echo "Waiting for PostgreSQL (attempt ${attempt}/10)..."
+        sleep 3
+      done
+      [ "${ready}" = "1" ]
+    - npm test
+
+build:
+  stage: build
+  interruptible: true
+  # Run only after both checks pass; lint and test run in parallel (needs: []).
+  needs: [lint, test]
+  rules: *ci_rules
+  # The build is idempotent (compile only, no push), so a script failure
+  # (e.g. Gitaly 500 while cloning) can be safely retried.
+  retry:
+    max: 2
+    when:
+      - script_failure
+      - runner_system_failure
+      - stuck_or_timeout_failure
+      - unknown_failure
+  image: docker:24.0.5
+  services:
+    - docker:24.0.5-dind
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+  script:
+    - docker build -t capstone-backend:latest .
+
+publish_backend:
+  stage: publish
+  interruptible: true
+  image: docker:24.0.5
+  services:
+    - docker:24.0.5-dind
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  before_script:
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" "$CI_REGISTRY"
+  script:
+    - docker build -t "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHORT_SHA" -t "$CI_REGISTRY_IMAGE/backend:latest" .
+    - docker push "$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHORT_SHA"
+    - docker push "$CI_REGISTRY_IMAGE/backend:latest"
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+
+deploy_to_azure:
+  stage: deploy
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache openssh-client
+    - eval $(ssh-agent -s)
+    - echo "$AZURE_SSH_KEY" | tr -d '\r' | ssh-add -
+    - mkdir -p ~/.ssh
+    - chmod 700 ~/.ssh
+    - ssh-keyscan -H "$AZURE_HOST" >> ~/.ssh/known_hosts
+  script:
+    # Prepare the deployment directory (compose file, nginx config and certs).
+    - ssh "$AZURE_USER@$AZURE_HOST" "mkdir -p /opt/capstone/infra/nginx /opt/capstone/infra/certs"
+    - scp docker-compose.prod.yml "$AZURE_USER@$AZURE_HOST:/opt/capstone/docker-compose.yml"
+    - scp infra/nginx/nginx.conf "$AZURE_USER@$AZURE_HOST:/opt/capstone/infra/nginx/nginx.conf"
+    # Self-signed certificate on first deploy (documented risk; use Let's Encrypt with a domain).
+    - |
+      ssh "$AZURE_USER@$AZURE_HOST" 'cd /opt/capstone && if [ ! -f infra/certs/server.crt ]; then openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout infra/certs/server.key -out infra/certs/server.crt -subj "/CN='"$AZURE_HOST"'"; fi'
+    # Build the production .env (values expanded) and copy it to the VM.
+    - |
+      cat > deploy.env <<EOF
+      BACKEND_IMAGE=$CI_REGISTRY_IMAGE/backend:$CI_COMMIT_SHORT_SHA
+      FRONTEND_IMAGE=$FRONTEND_REGISTRY_IMAGE:${FRONTEND_IMAGE_TAG:-latest}
+      POSTGRES_USER=$POSTGRES_USER
+      POSTGRES_PASSWORD=$POSTGRES_PASSWORD
+      POSTGRES_DB=$POSTGRES_DB
+      DATABASE_URL=$DATABASE_URL
+      JWT_SECRET=$JWT_SECRET
+      CORS_ORIGIN=$CORS_ORIGIN
+      EOF
+    - scp deploy.env "$AZURE_USER@$AZURE_HOST:/opt/capstone/.env"
+    # Authenticate against the registry with the group deploy token, then pull and start.
+    - |
+      ssh "$AZURE_USER@$AZURE_HOST" "cd /opt/capstone && echo '$REGISTRY_DEPLOY_TOKEN' | docker login -u '$REGISTRY_DEPLOY_USER' --password-stdin '$CI_REGISTRY' && docker compose pull && docker compose up -d --remove-orphans"
+  environment:
+    name: production
+    url: https://$AZURE_HOST
+  when: manual
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
