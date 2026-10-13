@@ -24,6 +24,16 @@ export const EVENTS = Object.freeze({
 });
 
 /**
+ * Internal EventBus events. NOT part of the client WebSocket contract: they
+ * decouple modules (e.g. the lobby matching a pair) from the socket layer that
+ * translates them into client-facing events.
+ */
+export const INTERNAL_EVENTS = Object.freeze({
+  INVITE_EXPIRED: 'internal:invite:expired',
+  LOBBY_MATCH: 'internal:lobby:match',
+});
+
+/**
  * Common error codes for ERROR event.
  */
 export const ERROR_CODES = Object.freeze({
