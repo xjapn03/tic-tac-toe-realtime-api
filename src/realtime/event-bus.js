@@ -7,6 +7,9 @@ import { EventEmitter } from 'events';
 class EventBus extends EventEmitter {
   constructor() {
     super();
+    // Several Socket.IO servers (one per test, one in prod) may subscribe to the
+    // internal events; raise the limit to avoid spurious MaxListeners warnings.
+    this.setMaxListeners(50);
   }
 }
 
