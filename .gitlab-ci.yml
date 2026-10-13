@@ -10,18 +10,54 @@ stages:
 variables:
   NODE_ENV: test
 
+# Only run pipelines for merge requests and for pushes to the long-lived
+# branches. A feature-branch push is already covered by its MR pipeline, so
+# this avoids running (and consuming compute minutes for) the same jobs twice.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_BRANCH == "develop"
+
+# Cache keyed by the lockfile so the cache is only invalidated when
+# dependencies actually change.
 cache:
+  key:
+    files:
+      - package-lock.json
   paths:
     - node_modules/
 
+# Rules reused by the continuous-integration jobs.
+.ci_rules: &ci_rules
+  - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  - if: $CI_COMMIT_BRANCH == "main"
+  - if: $CI_COMMIT_BRANCH == "develop"
+
+# Transient infrastructure failures (shared runner/Gitaly) should not fail the
+# pipeline. `script_failure` is only retried on the idempotent build job.
+.retry_infra: &retry_infra
+  max: 2
+  when:
+    - runner_system_failure
+    - stuck_or_timeout_failure
+    - unknown_failure
+
 lint:
   stage: lint
+  interruptible: true
+  rules: *ci_rules
+  retry: *retry_infra
   script:
     - npm ci
     - npm run lint
 
 test:
   stage: test
+  interruptible: true
+  needs: []
+  rules: *ci_rules
+  retry: *retry_infra
   services:
     - name: postgres:16-alpine
       alias: postgres
@@ -50,6 +86,19 @@ test:
 
 build:
   stage: build
+  interruptible: true
+  # Run only after both checks pass; lint and test run in parallel (needs: []).
+  needs: [lint, test]
+  rules: *ci_rules
+  # The build is idempotent (compile only, no push), so a script failure
+  # (e.g. Gitaly 500 while cloning) can be safely retried.
+  retry:
+    max: 2
+    when:
+      - script_failure
+      - runner_system_failure
+      - stuck_or_timeout_failure
+      - unknown_failure
   image: docker:24.0.5
   services:
     - docker:24.0.5-dind
@@ -61,6 +110,7 @@ build:
 
 publish_backend:
   stage: publish
+  interruptible: true
   image: docker:24.0.5
   services:
     - docker:24.0.5-dind
