@@ -1,16 +1,17 @@
 # Postman — Redes2 Capstone Backend
 
 Colección de pruebas manuales del backend (Express + Socket.IO) del capstone de
-*Redes de Computadoras 2*. Cubre **completo el flujo de autenticación (T-02B, ya
-implementado)** y deja preparados, con el contrato ya escrito, los endpoints que
-todavía son stubs.
+*Redes de Computadoras 2*. Cubre **todos los endpoints ya implementados**: auth,
+presencia, historial de partidas y scoreboard. El único flujo que no cubre Postman es
+el de **Socket.IO autenticado** (protocolo sobre WebSocket); para eso hay una guía y un
+script en el README principal (`Probar los sockets`) y en `scripts/socket-smoke.mjs`.
 
 ## Ficheros
 
 | Fichero | Contenido |
 |---|---|
-| `capstone-backend.postman_collection.json` | 18 requests en 6 carpetas + 32 aserciones activas (`pm.test`) y 9 desactivadas (`pm.test.skip`) |
-| `capstone-backend.postman_environment.json` | Environment `Capstone Backend · Local` (URL base y credenciales de prueba) |
+| `capstone-backend.postman_collection.json` | 20 requests en 6 carpetas y 46 aserciones activas (`pm.test`) |
+| `capstone-backend.postman_environment.json` | Environment `Capstone Backend · Local` (URL base, credenciales y `gameId`) |
 
 ## Requisitos
 
@@ -35,9 +36,9 @@ todavía son stubs.
 | `baseUrl` | environment | tú | URL base de la API |
 | `password` | environment | tú | Password válido de prueba (`secretpassword`, cumple la regla 6-72) |
 | `wrongPassword` | environment | tú | Password incorrecto para el caso `401` |
-| `gameId` | environment | tú | Id de partida real para los placeholders de games |
+| `gameId` | environment | tú | UUID de una partida real para `GET /api/games/:id` (vacío → `404`) |
 | `registerUsername` | colección | request 01 | Username único por ejecución (`px{{$timestamp}}`, 12 caracteres) |
-| `token` | colección | requests 01 y 06 | JWT que usan `/me` y los placeholders |
+| `token` | colección | requests 01 y 06 | JWT que usan `/me`, `/users/online` y `/games` |
 | `userId`, `username` | colección | requests 01 y 06 | Trazabilidad del usuario autenticado |
 | `tamperedToken` | colección | request 12 | Copia del token con la firma alterada |
 
@@ -51,8 +52,11 @@ todavía son stubs.
 
 La carpeta `01 · Auth` está encadenada: `01 · Register (201)` crea el usuario y guarda
 `token`, `userId` y `username`; los requests `02`-`12` los reutilizan para probar el
-happy path y los errores. Ejecuta la carpeta completa con el **Collection Runner**
-(todas las aserciones deben pasar) o los requests en orden.
+happy path y los errores. Las carpetas `02 · Users` y `03 · Games` **reutilizan ese
+`token`** (endpoints protegidos con `requireAuth`), así que ejecuta `01 · Auth` antes.
+
+Ejecuta las carpetas con el **Collection Runner** (todas las aserciones deben pasar) o
+los requests en orden.
 
 El username se genera con `{{$timestamp}}` porque las reglas de T-02B exigen
 `^[A-Za-z0-9_]{3,20}$`: `px` + 10 dígitos = 12 caracteres válidos y únicos por corrida.
@@ -61,12 +65,12 @@ El username se genera con `{{$timestamp}}` porque las reglas de T-02B exigen
 
 | Carpeta | Issue | Requests | Estado |
 |---|---|---|---|
-| `00 · Sanity` | — | 1 | ✅ `GET /health` implementado |
-| `01 · Auth (T-02B)` | #3 | 12 | ✅ implementado y verificado (register, login, me, 400/401) |
-| `02 · Users` | #6 / #7 | 1 | ⏳ stub → hoy responde `500`, aserciones desactivadas |
-| `03 · Games` | #9 | 2 | ⏳ stub → hoy responde `500` (`404` si `gameId` está vacío) |
-| `04 · Scoreboard` | #12 (T-11A) | 1 | ⏳ stub → hoy responde `500` |
-| `05 · Realtime Socket.IO` | #5 (T-05) | 1 | ⏳ Socket.IO no está montado → hoy responde `404` |
+| `00 · Sanity` | — | 1 | ✅ `GET /health` |
+| `01 · Auth` | T-02B | 12 | ✅ register, login, me, 400/401 |
+| `02 · Users` | T-06 | 2 | ✅ `GET /api/users/online` (200 y 401 sin token) |
+| `03 · Games` | T-10 | 3 | ✅ historial (200/401) y detalle (404) |
+| `04 · Scoreboard` | T-11A | 1 | ✅ `GET /api/scoreboard` (público) |
+| `05 · Realtime Socket.IO` | T-05 | 1 | ✅ handshake engine.io (200) |
 
 Casos de `01 · Auth`: registro válido (`201`), username duplicado (`400`), sin password
 (`400`), username con formato inválido (`400`), body vacío (`400`), login válido (`200`),
@@ -74,28 +78,20 @@ password incorrecto (`401`), usuario inexistente (`401`), `/me` con Bearer váli
 `/me` sin token / token inválido / token alterado (`401`). En `01`, `06` y `09` se verifica
 explícitamente que `passwordHash` **nunca** aparece en la respuesta.
 
-## Cómo se verificó esta colección
+> **`GET /api/users/online`** devuelve el registro de presencia en memoria, que se alimenta
+> con las conexiones **WebSocket**: si no hay clientes conectados por sockets, la lista
+> legítimamente es `[]`. Para poblarla, deja clientes conectados (ver `scripts/socket-smoke.mjs`).
 
-Además de revisarse a mano, la colección se validó automáticamente:
+## Probar Socket.IO
 
-1. **Estructura**: JSON válido, `info.schema` = colección v2.1.0, `description` como string en
-   carpetas y requests, y **sintaxis JavaScript correcta en todos los scripts** (`test` y
-   `prerequest`). Resultado: 18 requests, 32 aserciones activas, 9 desactivadas, 0 problemas.
-2. **En vivo**: se levantó la API contra PostgreSQL y se ejecutaron los 18 requests desde la
-   colección, comparando cada respuesta real con las aserciones activas del propio script
-   (`to.have.status(...)` y `to.eql({ error: ... })`). Resultado: **13/13 requests
-   implementadas cumplen sus aserciones** y los 5 placeholders devuelven exactamente lo que
-   documentan (`500` en users/games/scoreboard, `404` en `/api/games/` con `gameId` vacío y
-   `404` en el handshake de engine.io).
+Postman no puede ejecutar el flujo autenticado de Socket.IO (necesita el handshake con JWT y
+mantener la conexión para enviar/recibir eventos). En `05 · Realtime Socket.IO` solo se
+comprueba que el servidor exporta el endpoint de engine.io. Para el flujo completo
+(`users:online`, invitación, aceptar, jugadas y `game:over`) usa:
 
-## Mantenimiento al implementar un issue pendiente
-
-1. Quita `PENDING T-xx` del nombre de la carpeta y actualiza su descripción.
-2. En cada request, reemplaza `pm.test.skip(` por `pm.test(` y borra el comentario
-   `// PENDING ...`.
-3. Añade los casos nuevos (por ejemplo la protección `401` si el endpoint queda detrás de
-   `requireAuth`) y actualiza la tabla de cobertura de este README.
-4. Vuelve a ejecutar la colección con el Collection Runner.
+- la sección **Probar los sockets** del [README principal](../../README.md), que explica los
+  conceptos de red, y
+- `scripts/socket-smoke.mjs`, un demo end-to-end de dos jugadores ejecutable con `node`.
 
 ## Notas de seguridad
 
@@ -109,3 +105,4 @@ Además de revisarse a mano, la colección se validó automáticamente:
 
 - [`../API.md`](../API.md) — contrato REST (auth, users, games, scoreboard).
 - [`../EVENTS.md`](../EVENTS.md) — contrato de eventos WebSocket y códigos de error.
+- [`../../scripts/socket-smoke.mjs`](../../scripts/socket-smoke.mjs) — demo del flujo por sockets.

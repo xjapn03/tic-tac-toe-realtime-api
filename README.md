@@ -215,6 +215,97 @@ Para demostrar los conocimientos de la materia, puedes usar Wireshark sobre tu i
 
 ---
 
+## Probar el Backend
+
+Con la API levantada en local (`npm run dev`, por defecto en `http://localhost:3000`):
+
+### REST con Postman
+
+1. Importa la colección y el environment de [`docs/postman/`](docs/postman/):
+   - `capstone-backend.postman_collection.json`
+   - `capstone-backend.postman_environment.json`
+2. Selecciona el environment **Capstone Backend · Local**.
+3. Ejecuta primero la carpeta `01 · Auth` (crea el usuario y guarda `token`); después
+   `02 · Users`, `03 · Games`, `04 · Scoreboard` y `05 · Realtime`.
+
+La colección cubre **todos los endpoints implementados** (20 requests) y encadena el `token`
+entre carpetas. Detalle en [`docs/postman/README.md`](docs/postman/README.md).
+
+### REST rápido con `curl`
+
+    # 1. Registro (devuelve { token, user })
+    curl -s -X POST http://localhost:3000/api/auth/register \
+      -H 'Content-Type: application/json' \
+      -d '{"username":"ana","password":"secret123"}'
+
+    # 2. Perfil con el token del paso 1
+    curl -s http://localhost:3000/api/auth/me -H "Authorization: Bearer <TOKEN>"
+
+    # 3. Scoreboard (público)
+    curl -s http://localhost:3000/api/scoreboard
+
+---
+
+## Probar los Sockets
+
+Socket.IO no es HTTP plano: es un protocolo sobre **TCP** que primero **negocia** por HTTP y
+luego **actualiza** la conexión a WebSocket. Aquí está el porqué de cada paso, que es
+justamente lo que evalúa la materia.
+
+### Conceptos de red que se practican
+
+- **TCP y 3-way handshake:** antes de cualquier WebSocket hay una conexión TCP
+  (`SYN → SYN/ACK → ACK`) contra el puerto `3000`. En Wireshark se ve con
+  `tcp.flags.syn == 1`.
+- **HTTP Upgrade (101 Switching Protocols):** Socket.IO arranca con peticiones HTTP
+  (`GET /socket.io/?EIO=4&transport=polling`). Cuando el entorno permite WebSocket, el
+  servidor responde `101` y el canal HTTP se convierte en un canal **full-duplex persistente**.
+- **Capa de aplicación:** WebSocket vive **sobre TCP**, no sobre HTTP. El handshake sí es HTTP,
+  pero los frames ya no; por eso Wireshark los clasifica como `websocket` y no como `http`.
+- **Persistencia vs. request/response:** REST abre y cierra una conexión por consulta; el
+  WebSocket se mantiene abierto y permite **push** del servidor (eventos `users:online`,
+  `game:state`, `game:over`) sin que el cliente pregunte.
+- **Seguridad en el handshake:** el JWT viaja en el payload de `auth` del handshake
+  (`io(url, { auth: { token } })`), nunca en la URL. El servidor lo valida **antes** de aceptar
+  la conexión; si falla, la rechaza con `UNAUTHORIZED`. Con TLS, todo el canal va cifrado.
+- **Pub/Sub (EventBus):** el servidor desacopla módulos con un bus de eventos interno; los
+  handlers traducen esos eventos a mensajes dirigidos a **salas** (`user:<id>`), lo que permite
+  notificar a todas las pestañas de un usuario a la vez.
+
+### Demo automática (dos jugadores reales)
+
+El script [`scripts/socket-smoke.mjs`](scripts/socket-smoke.mjs) registra dos usuarios por
+REST, abre **dos conexiones WebSocket autenticadas**, los reta, acepta y juega una partida
+completa hasta `game:over`, e imprime el scoreboard:
+
+    # Backend levantado en otra terminal (npm run dev)
+    node scripts/socket-smoke.mjs
+    # BASE_URL=http://localhost:3000 node scripts/socket-smoke.mjs
+
+Salida esperada (resumida):
+
+    users:online -> smoke_x_…, smoke_o_…
+    lobby:invite:received en O -> de smoke_x_…
+    game:started -> gameId=… (X=…, O=…)
+    game:state -> [X X X O O _ _ _ _]
+    game:over -> result=X_WIN winner=smoke_x_…
+    scoreboard -> [{"username":"smoke_x_…","wins":1}]
+
+### Observarlo "a mano"
+
+1. **DevTools del navegador** → *Network* → filtro *WS*: al abrir el lobby verás la conexión
+   `socket.io/?EIO=4&transport=websocket` en estado `101 Switching Protocols` y los frames de
+   cada evento (`users:online`, `lobby:invite:received`, `game:state`, …).
+2. **Wireshark** → filtro `websocket`: verás primero el 3-way handshake TCP y luego las tramas.
+   Con TLS activo (`https`/`wss`) verás `tls` y contenido cifrado (Application Data), que es el
+   objetivo del análisis de T-14.
+3. **Dos navegadores** con el frontend real: es el flujo E2E de T-13.
+
+> El contrato exacto de cada evento (nombres, payloads y códigos de error) está en
+> [`docs/EVENTS.md`](docs/EVENTS.md).
+
+---
+
 ## Convenciones de Equipo
 
 Se sigue el modelo **GitFlow**.
@@ -249,7 +340,7 @@ gitGraph
 - [x] Scoreboard global (`GET /api/scoreboard`); las victorias por abandono cuentan para quien se quedó.
 - [x] Dockerización, proxy inverso Nginx (TLS) y **despliegue en Azure**.
 - [x] Pipelines de CI/CD (GitLab) + runner self-managed en la VM.
-- [ ] **(Pendiente)** Handlers realtime de presencia, lobby y juego (T-06 / T-07 / T-08).
+- [x] Handlers realtime de presencia (`users:online`), lobby (invitaciones) y juego (`game:move` / `game:leave` / `game:rejoin`) (T-06 / T-07 / T-08).
 - [ ] **(Pendiente)** UI del juego (T-09) y vista de Scoreboard (T-11B) en el frontend.
 - [ ] **(Pendiente)** Pruebas E2E multijugador (T-13) y análisis Wireshark (T-14).
 

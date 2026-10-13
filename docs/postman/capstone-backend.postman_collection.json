@@ -3,7 +3,7 @@
     "_postman_id": "3dcc29ea-658a-412d-acb6-79eccb391c3f",
     "name": "Redes2 Capstone · Backend API",
     "description": {
-      "content": "## Redes2 Capstone · Backend API (Tic-Tac-Toe)\n\nColección exhaustiva de pruebas manuales y automatizables del backend Express + Socket.IO\ndel capstone de \"Redes de Computadoras 2\" (Jala University).\n\n### Puesta en marcha\n1. Importa `capstone-backend.postman_collection.json` y\n   `capstone-backend.postman_environment.json` (File → Import).\n2. Selecciona el environment **Capstone Backend · Local** en la esquina superior derecha.\n3. Levanta la API:\n\n        cp .env.example .env\n        npm install\n        npm run prisma:deploy      # o npm run prisma:migrate en desarrollo\n        npm run dev                # escucha en http://localhost:3000\n\n4. Ejecuta las requests o lanza todo con el **Collection Runner** (limpia el historial de\n   variables antes si quieres partir de cero).\n\n### Estado por carpeta\n| Carpeta | Issue | Estado |\n|---------|-------|--------|\n| 00 · Sanity | — | ✅ `GET /health` |\n| 01 · Auth | T-02B | ✅ implementado y verificado (register, login, me, 400/401) |\n| 02 · Users | T-06 / T-07 | ⏳ stub (tests en `pm.test.skip`) |\n| 03 · Games | T-09 | ⏳ stub |\n| 04 · Scoreboard | T-11A | ⏳ stub |\n| 05 · Realtime Socket.IO | T-05 | ⏳ stub |\n\n### Variables\n| Variable | Vive en | Para qué |\n|----------|---------|----------|\n| `baseUrl` | environment | URL base de la API |\n| `password` / `wrongPassword` | environment | Credenciales de prueba |\n| `gameId` | environment | Id de partida manual (placeholders de games) |\n| `token`, `userId`, `username`, `registerUsername`, `tamperedToken` | colección | Las escriben los scripts de auth |\n\n> **Importante:** las variables que escriben los scripts viven en la **colección** y no en el\n> environment. Postman prioriza environment sobre colección, así que duplicarlas en el\n> environment dejaría `token` vacío y rompería el encadenamiento.\n\n### Encadenamiento del flujo de auth\n`01 · Register (201)` genera un username único (`px{{$timestamp}}`) y guarda\n`token`, `userId` y `username`; los requests siguientes los reutilizan para probar el\nhappy path (login, me) y los errores (duplicado, validaciones, credenciales y tokens).\n\n### Endpoints pendientes\nCada request pendiente declara el contrato de `docs/API.md` en tests **desactivados**\n(`pm.test.skip`): no producen falsos positivos ni falsos negativos. Al implementar el issue\ncorrespondiente, cambia `pm.test.skip` por `pm.test` y elimina el comentario `PENDING`.\n\n### Ver también\n- `docs/API.md` — contrato REST.\n- `docs/EVENTS.md` — contrato de eventos WebSocket.\n- `docs/postman/README.md` — guía de uso, variables y mantenimiento de esta colección.",
+      "content": "## Redes2 Capstone · Backend API (Tic-Tac-Toe)\n\nColección exhaustiva de pruebas manuales y automatizables del backend Express + Socket.IO\ndel capstone de \"Redes de Computadoras 2\" (Jala University).\n\n### Puesta en marcha\n1. Importa `capstone-backend.postman_collection.json` y\n   `capstone-backend.postman_environment.json` (File → Import).\n2. Selecciona el environment **Capstone Backend · Local** en la esquina superior derecha.\n3. Levanta la API:\n\n        cp .env.example .env\n        npm install\n        npm run prisma:deploy      # o npm run prisma:migrate en desarrollo\n        npm run dev                # escucha en http://localhost:3000\n\n4. Ejecuta las requests o lanza todo con el **Collection Runner** (limpia el historial de\n   variables antes si quieres partir de cero).\n\n### Estado por carpeta\n| Carpeta | Issue | Estado |\n|---------|-------|--------|\n| 00 · Sanity | — | ✅ `GET /health` |\n| 01 · Auth | T-02B | ✅ implementado y verificado (register, login, me, 400/401) |\n| 02 · Users | T-06 | ✅ `GET /api/users/online` (requireAuth) |\n| 03 · Games | T-10 | ✅ historial y detalle (requireAuth) |\n| 04 · Scoreboard | T-11A | ✅ `GET /api/scoreboard` (público) |\n| 05 · Realtime Socket.IO | T-05…T-08 | ✅ handshake engine.io; flujo completo vía `scripts/socket-smoke.mjs` |\n\n### Variables\n| Variable | Vive en | Para qué |\n|----------|---------|----------|\n| `baseUrl` | environment | URL base de la API |\n| `password` / `wrongPassword` | environment | Credenciales de prueba |\n| `gameId` | environment | Id de partida manual (placeholders de games) |\n| `token`, `userId`, `username`, `registerUsername`, `tamperedToken` | colección | Las escriben los scripts de auth |\n\n> **Importante:** las variables que escriben los scripts viven en la **colección** y no en el\n> environment. Postman prioriza environment sobre colección, así que duplicarlas en el\n> environment dejaría `token` vacío y rompería el encadenamiento.\n\n### Encadenamiento del flujo de auth\n`01 · Register (201)` genera un username único (`px{{$timestamp}}`) y guarda\n`token`, `userId` y `username`; los requests siguientes los reutilizan para probar el\nhappy path (login, me) y los errores (duplicado, validaciones, credenciales y tokens).\n\n### Estado\nTodos los endpoints del backend están implementados: la colección corre entera en verde\ncon el servidor levantado. El único flujo que no cubre Postman es el de Socket.IO\nautenticado (protocolo sobre WebSocket): se prueba con `scripts/socket-smoke.mjs`, descrito\nen la sección **Probar los sockets** del README principal.\n\n### Ver también\n- `docs/API.md` — contrato REST.\n- `docs/EVENTS.md` — contrato de eventos WebSocket.\n- `docs/postman/README.md` — guía de uso, variables y mantenimiento de esta colección.\n- `scripts/socket-smoke.mjs` — demo end-to-end del flujo por sockets.",
       "type": "text/markdown"
     },
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
@@ -728,11 +728,11 @@
       ]
     },
     {
-      "name": "02 · Users (PENDING T-06 / T-07)",
-      "description": "`GET /api/users/online` sigue siendo un **stub** (`src/modules/users/users.routes.js`\nlanza `Not implemented` y el error handler responde `500 { \"error\": \"Internal Server Error\" }`).\n\nLos tests de esta carpeta están en `pm.test.skip` con el contrato ya escrito:\nal implementar el issue, reemplaza `pm.test.skip` por `pm.test` y borra el comentario PENDING.\n\nLa lista de usuarios online también se emite por WebSocket (`users:online`, docs/EVENTS.md).\n",
+      "name": "02 · Users · IMPLEMENTADO",
+      "description": "`GET /api/users/online` (protegido con `requireAuth`) devuelve los usuarios conectados por WebSocket desde el registro de presencia en memoria (`src/modules/users/users.service.js`).\n\n**Contrato:** `200 { users: [{ id, username }] }`. La lista refleja las conexiones Socket.IO activas, así que normalmente estará vacía salvo que haya clientes conectados (ver la guía **Probar los sockets** del README principal).",
       "item": [
         {
-          "name": "GET /api/users/online",
+          "name": "01 · Online (200)",
           "request": {
             "method": "GET",
             "header": [
@@ -752,7 +752,64 @@
                 "online"
               ]
             },
-            "description": "**PENDING (T-06/T-07).** Lista de usuarios conectados.\n\n**Contrato (docs/API.md):** `200 { users: [{ id, username }] }`.\n\n- Requiere Bearer token (`requireAuth`).\n- En docs/EVENTS.md la misma información viaja en el evento `users:online`.\n\n**Hoy:** `500 { \"error\": \"Internal Server Error\" }`.\n"
+            "description": "Lista de usuarios online. Requiere el `token` guardado en la carpeta de Auth.\n\n**Contrato:** `200 { users: [...] }`; cada entrada expone solo `{ id, username }`."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('token')) {",
+                  "  console.warn('[postman] token vacío: ejecuta primero 01 · Register o 06 · Login en la carpeta de Auth.');",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Body is { users: [...] }', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.all.keys('users');",
+                  "  pm.expect(body.users).to.be.an('array');",
+                  "});",
+                  "",
+                  "pm.test('Each online user exposes only { id, username }', function () {",
+                  "  pm.response.json().users.forEach(function (u) {",
+                  "    pm.expect(Object.keys(u)).to.have.members(['id', 'username']);",
+                  "    pm.expect(u.id).to.be.a('string').and.not.empty;",
+                  "    pm.expect(u.username).to.be.a('string').and.not.empty;",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 · Online · sin token (401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/users/online",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "online"
+              ]
+            },
+            "description": "Sin cabecera `Authorization`. `requireAuth` responde `401` antes del handler.\n\n**Contrato:** `401 { \"error\": \"Unauthorized\" }`."
           },
           "event": [
             {
@@ -760,14 +817,12 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// PENDING T-06/T-07: activar (pm.test.skip -> pm.test) cuando el endpoint exista.",
-                  "pm.test.skip('[PENDING T-06] 200 with { users: [...{ id, username }] }', function () {",
-                  "  pm.response.to.have.status(200);",
-                  "  pm.expect(pm.response.json()).to.have.property('users').that.is.an('array');",
+                  "pm.test('Status code is 401 Unauthorized', function () {",
+                  "  pm.response.to.have.status(401);",
                   "});",
                   "",
-                  "pm.test.skip('[PENDING T-06] 401 without token', function () {",
-                  "  pm.response.to.have.status(401);",
+                  "pm.test('Body is { error: \"Unauthorized\" }', function () {",
+                  "  pm.expect(pm.response.json()).to.eql({ error: 'Unauthorized' });",
                   "});"
                 ]
               }
@@ -777,11 +832,11 @@
       ]
     },
     {
-      "name": "03 · Games (PENDING T-09)",
-      "description": "Rutas REST del historial de partidas: siguen siendo **stubs**\n(`src/modules/games/game.routes.js`). Persistencia y consultas pertenecen a T-09.\n\nContratos esperados según `docs/API.md`. Tests en `pm.test.skip` listos para activar.\n\n> Necesitan un `{{gameId}}` real: solo existirá después de jugar una partida (T-10).\n",
+      "name": "03 · Games · IMPLEMENTADO",
+      "description": "Historial y detalle de partidas (`src/modules/games/game.routes.js`), protegidos con `requireAuth`.\n\n**Contrato:** `GET /api/games/history` → `200 { games: [...] }`; `GET /api/games/:id` → `200 { game: {...} }` o `404 { error: \"Game not found\" }`.\n\n> El detalle necesita un `{{gameId}}` real: con el `gameId` vacío del environment la ruta responde `404` (caso cubierto aquí). Juega una partida por sockets para obtener uno.",
       "item": [
         {
-          "name": "GET /api/games/history",
+          "name": "01 · History (200)",
           "request": {
             "method": "GET",
             "header": [
@@ -801,7 +856,56 @@
                 "history"
               ]
             },
-            "description": "**PENDING (T-09).** Historial del usuario autenticado (se resolverá con `req.user.id`).\n\n**Contrato (docs/API.md):** `200 { games: [...] }`.\n\n**Hoy:** `500 { \"error\": \"Internal Server Error\" }`.\n"
+            "description": "Partidas del usuario autenticado (como X u O), más reciente primero.\n\n**Contrato:** `200 { games: [...] }`."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('token')) {",
+                  "  console.warn('[postman] token vacío: ejecuta primero 01 · Register o 06 · Login en la carpeta de Auth.');",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Body is { games: [...] }', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.all.keys('games');",
+                  "  pm.expect(body.games).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 · History · sin token (401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/games/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "games",
+                "history"
+              ]
+            },
+            "description": "Sin `Authorization`. `requireAuth` responde `401`.\n\n**Contrato:** `401 { \"error\": \"Unauthorized\" }`."
           },
           "event": [
             {
@@ -809,13 +913,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// PENDING T-09: activar cuando el historial exista.",
-                  "pm.test.skip('[PENDING T-09] 200 with { games: [...] }', function () {",
-                  "  pm.response.to.have.status(200);",
-                  "  pm.expect(pm.response.json()).to.have.property('games').that.is.an('array');",
-                  "});",
-                  "",
-                  "pm.test.skip('[PENDING T-09] 401 without token', function () {",
+                  "pm.test('Status code is 401 Unauthorized', function () {",
                   "  pm.response.to.have.status(401);",
                   "});"
                 ]
@@ -824,7 +922,7 @@
           ]
         },
         {
-          "name": "GET /api/games/:id",
+          "name": "03 · Detail · gameId desconocido (404)",
           "request": {
             "method": "GET",
             "header": [
@@ -844,7 +942,7 @@
                 "{{gameId}}"
               ]
             },
-            "description": "**PENDING (T-09).** Detalle y estado final de una partida concreta.\n\n**Contrato (docs/API.md):** `200 { game: { id, board: [...], ... } }`.\n\n- `{{gameId}}` queda vacío hasta que exista una partida (T-10); si está vacío la URL\n  será `/api/games/` y Express responderá `404`.\n- Cuando exista, un id desconocido debería responder `404`/`GAME_NOT_FOUND`\n  (el código de error del contrato WS vive en docs/EVENTS.md).\n"
+            "description": "Con el `{{gameId}}` vacío (o inexistente) la ruta responde `404`.\n\n**Contrato:** `404 { error: \"Game not found\" }` cuando el id no existe.\n\n> Define un `gameId` real en el environment para ver el `200 { game: {...} }`."
           },
           "event": [
             {
@@ -852,8 +950,8 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "if (!pm.collectionVariables.get('gameId')) {",
-                  "  console.warn('[postman] gameId vacío: define una partida real antes de probar este endpoint.');",
+                  "if (!pm.collectionVariables.get('gameId') && !pm.environment.get('gameId')) {",
+                  "  console.warn('[postman] gameId vacío: define una partida real para probar el 200.');",
                   "}"
                 ]
               }
@@ -863,13 +961,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// PENDING T-09: activar cuando el detalle de partida exista.",
-                  "pm.test.skip('[PENDING T-09] 200 with { game: {...} }', function () {",
-                  "  pm.response.to.have.status(200);",
-                  "  pm.expect(pm.response.json()).to.have.property('game').that.is.an('object');",
-                  "});",
-                  "",
-                  "pm.test.skip('[PENDING T-09] 404 for an unknown gameId', function () {",
+                  "pm.test('Status code is 404 (unknown gameId)', function () {",
                   "  pm.response.to.have.status(404);",
                   "});"
                 ]
@@ -880,11 +972,11 @@
       ]
     },
     {
-      "name": "04 · Scoreboard (PENDING T-11A)",
-      "description": "Ranking global: **stub** (`src/modules/scoreboard/scoreboard.routes.js` lanza\n`Not implemented`). `getRanking` pertenece a T-11A.\n\n**Contrato (docs/API.md):** `200 { leaderboard: [{ username, wins }] }`.\n`docs/API.md` no exige Bearer token para este endpoint: si T-11A lo protege, activa el\ntest de `401` que ya está escrito.\n",
+      "name": "04 · Scoreboard · IMPLEMENTADO",
+      "description": "Ranking global (`src/modules/scoreboard/scoreboard.service.js`). Endpoint **público** (sin `requireAuth`).\n\n**Contrato:** `200 { leaderboard: [{ username, wins }] }` ordenado por `wins` descendente. Lista vacía `[]` si todavía no hay victorias.",
       "item": [
         {
-          "name": "GET /api/scoreboard",
+          "name": "01 · Scoreboard (200)",
           "request": {
             "method": "GET",
             "header": [],
@@ -898,7 +990,7 @@
                 "scoreboard"
               ]
             },
-            "description": "**PENDING (T-11A).** Top de jugadores por victorias.\n\n**Contrato (docs/API.md):** `200 { leaderboard: [{ username, wins }] }`.\n\n**Hoy:** `500 { \"error\": \"Internal Server Error\" }`.\n"
+            "description": "Leaderboard global público.\n\n**Contrato:** `200 { leaderboard: [{ username, wins }] }`."
           },
           "event": [
             {
@@ -906,14 +998,22 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// PENDING T-11A: activar cuando el ranking exista.",
-                  "pm.test.skip('[PENDING T-11A] 200 with { leaderboard: [{ username, wins }] }', function () {",
+                  "pm.test('Status code is 200 OK', function () {",
                   "  pm.response.to.have.status(200);",
-                  "  pm.expect(pm.response.json()).to.have.property('leaderboard').that.is.an('array');",
                   "});",
                   "",
-                  "pm.test.skip('[PENDING T-11A] 401 without token (only if the endpoint ends up protected)', function () {",
-                  "  pm.response.to.have.status(401);",
+                  "pm.test('Body is { leaderboard: [...] }', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.all.keys('leaderboard');",
+                  "  pm.expect(body.leaderboard).to.be.an('array');",
+                  "});",
+                  "",
+                  "pm.test('Each entry is { username, wins }', function () {",
+                  "  pm.response.json().leaderboard.forEach(function (row) {",
+                  "    pm.expect(Object.keys(row)).to.have.members(['username', 'wins']);",
+                  "    pm.expect(row.username).to.be.a('string').and.not.empty;",
+                  "    pm.expect(row.wins).to.be.a('number');",
+                  "  });",
                   "});"
                 ]
               }
@@ -923,8 +1023,8 @@
       ]
     },
     {
-      "name": "05 · Realtime Socket.IO (PENDING T-05)",
-      "description": "El servidor Socket.IO **no está montado todavía**: `src/server.js` tiene comentada la\nllamada a `createSocketServer` y `createSocketServer` es un stub (T-05).\n\nPor eso esta carpeta solo contiene el handshake HTTP de engine.io (el transporte que\nSocket.IO usa antes de subir a WebSocket) y todos los tests están en `pm.test.skip`.\n\n### Contrato del handshake (docs/EVENTS.md)\n- El cliente se conecta con `io(url, { auth: { token } })`.\n- Si el token falta o es inválido, el servidor rechaza con `connect_error` y mensaje\n  `UNAUTHORIZED`; el cliente no debe reintentar sin un token nuevo.\n- El middleware de handshake reutilizará `verifyToken` de T-02A.\n\n### Cómo probar el WebSocket cuando T-05 esté implementado\n1. En Postman: **New → WebSocket**, URL `ws://localhost:3000/socket.io/?EIO=4&transport=websocket`.\n2. Envía el paquete de conexión con el token de `{{token}}` en el campo `auth`.\n3. Verifica `users:online` (T-06) y `game:started` / `game:state` (T-08).\n",
+      "name": "05 · Realtime Socket.IO · IMPLEMENTADO",
+      "description": "El servidor Socket.IO está montado en `src/server.js` (`createSocketServer`).\n\nEsta request comprueba el **handshake HTTP de engine.io** — el transporte que Socket.IO negocia antes de subir a WebSocket: `GET /socket.io/?EIO=4&transport=polling` → `200` con un `sid`.\n\n> El flujo autenticado (handshake con JWT, `users:online`, invitaciones y partida) no se prueba a gusto en Postman porque Socket.IO es un protocolo sobre WebSocket. Usa `scripts/socket-smoke.mjs` y la guía **Probar los sockets** del README.",
       "item": [
         {
           "name": "Handshake engine.io (polling)",
@@ -932,9 +1032,16 @@
             "method": "GET",
             "header": [],
             "url": {
-              "raw": "{{baseUrl}}/socket.io/?EIO=4&transport=polling"
+              "raw": "{{baseUrl}}/socket.io/?EIO=4&transport=polling",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "socket.io",
+                "?EIO=4&transport=polling"
+              ]
             },
-            "description": "**PENDING (T-05).** Handshake inicial de engine.io sobre HTTP polling.\n\nCuando Socket.IO esté montado devolverá `200` con un payload tipo\n`0{\"sid\":\"...\",\"upgrades\":[\"websocket\"],...}`.\n\n**Hoy:** no existe la ruta (`server.js` no monta Socket.IO) y Express responde `404`\ncon HTML, por eso el test está desactivado.\n"
+            "description": "Handshake inicial de engine.io en modo polling (HTTP long-polling).\n\n**Esperado:** `200` y un cuerpo con `sid` (id de sesión del transporte). Si esto responde `404`, Socket.IO no está montado en el servidor."
           },
           "event": [
             {
@@ -942,9 +1049,11 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "// PENDING T-05: activar cuando server.js monte createSocketServer().",
-                  "pm.test.skip('[PENDING T-05] 200 with the engine.io handshake payload', function () {",
+                  "pm.test('Status code is 200 OK', function () {",
                   "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Body carries the engine.io session id', function () {",
                   "  pm.expect(pm.response.text()).to.include('sid');",
                   "});"
                 ]
