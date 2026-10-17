@@ -28,7 +28,11 @@ services:
     container_name: capstone_promtail
     volumes:
       - ./monitoring/promtail/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
-      - /tmp/capstone-logs:/var/log/capstone:Z
+      # :z (compartido) y NO :Z (privado): el mismo directorio lo montan
+      # promtail y backend-demo. Con :Z SELinux etiqueta el volumen con la
+      # categoria MCS privada del ultimo contenedor que lo relabela, y el otro
+      # recibe "permission denied" (Promtail hace FATAL y sale).
+      - /tmp/capstone-logs:/var/log/capstone:z
     command: -config.file=/etc/promtail/promtail-config.yml
     depends_on:
       - loki
@@ -88,7 +92,8 @@ services:
     ports:
       - "3010:3000"
     volumes:
-      - /tmp/capstone-logs:/var/log/capstone:Z
+      # :z compartido para que promtail pueda leer el log (ver nota en promtail).
+      - /tmp/capstone-logs:/var/log/capstone:z
     logging:
       driver: k8s-file
       options:

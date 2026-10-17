@@ -112,6 +112,65 @@ describe('Lobby invitations over Socket.IO (integration)', function () {
     assert.equal((await error).code, 'USER_BUSY');
   });
 
+  it('queues invitations from several inviters for the same invitee', async () => {
+    const first = openClient({ id: 'q-a', username: 'first' });
+    const second = openClient({ id: 'q-c', username: 'second' });
+    const invitee = openClient({ id: 'q-b', username: 'invitee' });
+    await Promise.all([first.connected, second.connected, invitee.connected]);
+
+    const receivedOne = next(invitee.client, EVENTS.SERVER.LOBBY_INVITE_RECEIVED);
+    first.client.emit(EVENTS.CLIENT.LOBBY_INVITE, { toUserId: 'q-b' });
+    const firstPayload = await receivedOne;
+
+    const receivedTwo = next(invitee.client, EVENTS.SERVER.LOBBY_INVITE_RECEIVED);
+    second.client.emit(EVENTS.CLIENT.LOBBY_INVITE, { toUserId: 'q-b' });
+    const secondPayload = await receivedTwo;
+
+    assert.equal(firstPayload.fromUsername, 'first');
+    assert.equal(secondPayload.fromUsername, 'second');
+    assert.notEqual(firstPayload.inviteId, secondPayload.inviteId);
+  });
+
+  it('rejects acting on a non-head queued invitation', async () => {
+    const first = openClient({ id: 'h-a', username: 'first' });
+    const second = openClient({ id: 'h-c', username: 'second' });
+    const invitee = openClient({ id: 'h-b', username: 'invitee' });
+    await Promise.all([first.connected, second.connected, invitee.connected]);
+
+    const receivedOne = next(invitee.client, EVENTS.SERVER.LOBBY_INVITE_RECEIVED);
+    first.client.emit(EVENTS.CLIENT.LOBBY_INVITE, { toUserId: 'h-b' });
+    await receivedOne;
+
+    const receivedTwo = next(invitee.client, EVENTS.SERVER.LOBBY_INVITE_RECEIVED);
+    second.client.emit(EVENTS.CLIENT.LOBBY_INVITE, { toUserId: 'h-b' });
+    const { inviteId } = await receivedTwo;
+
+    const error = next(invitee.client, EVENTS.SERVER.ERROR);
+    invitee.client.emit(EVENTS.CLIENT.LOBBY_INVITE_DECLINE, { inviteId });
+
+    assert.equal((await error).code, 'INVITE_NOT_HEAD');
+  });
+
+  it('expires the remaining queue when the invitee accepts the head', async () => {
+    const first = openClient({ id: 'x-a', username: 'first' });
+    const second = openClient({ id: 'x-c', username: 'second' });
+    const invitee = openClient({ id: 'x-b', username: 'invitee' });
+    await Promise.all([first.connected, second.connected, invitee.connected]);
+
+    const receivedOne = next(invitee.client, EVENTS.SERVER.LOBBY_INVITE_RECEIVED);
+    first.client.emit(EVENTS.CLIENT.LOBBY_INVITE, { toUserId: 'x-b' });
+    const head = await receivedOne;
+
+    const receivedTwo = next(invitee.client, EVENTS.SERVER.LOBBY_INVITE_RECEIVED);
+    second.client.emit(EVENTS.CLIENT.LOBBY_INVITE, { toUserId: 'x-b' });
+    const queued = await receivedTwo;
+
+    const queuedExpired = next(second.client, EVENTS.SERVER.LOBBY_INVITE_EXPIRED);
+    invitee.client.emit(EVENTS.CLIENT.LOBBY_INVITE_ACCEPT, { inviteId: head.inviteId });
+
+    assert.equal((await queuedExpired).inviteId, queued.inviteId);
+  });
+
   it('emits an internal LOBBY_MATCH when the invitee accepts', async () => {
     const inviter = openClient({ id: 'inv-a', username: 'inviter' });
     const invitee = openClient({ id: 'inv-b', username: 'invitee' });

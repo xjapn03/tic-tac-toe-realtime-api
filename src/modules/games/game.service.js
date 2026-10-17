@@ -1,5 +1,8 @@
 import prisma from '../../db/prisma.js';
-import { ERROR_CODES } from '../../realtime/events.js';
+import { config } from '../../config/env.js';
+import { logger } from '../../config/logger.js';
+import { ERROR_CODES, INTERNAL_EVENTS } from '../../realtime/events.js';
+import { eventBus } from '../../realtime/event-bus.js';
 import { TicTacToeEngine } from './tictactoe.engine.js';
 import * as gameRepository from './game.repository.js';
 
@@ -88,6 +91,10 @@ const persistFinish = async (game, status) => {
     game.state.board
   );
 
+  // Notifies the realtime layer so presence can flip the players from
+  // `in_game` back to `online` in the lobby.
+  eventBus.emit(INTERNAL_EVENTS.GAME_ENDED, { game });
+
   return winner;
 };
 
@@ -123,15 +130,48 @@ export const createGame = async (playerXId, playerOId) => {
 
   activeGames.set(game.id, activeGame);
 
+  // Notifies the realtime layer so presence can flip both players to
+  // `in_game` right as the lobby match starts the game.
+  eventBus.emit(INTERNAL_EVENTS.GAME_STARTED, { game: activeGame });
+
   return activeGame;
 };
-
 /**
  * Gets a tracked game.
  * @param {string} gameId - The game id.
  * @returns {Promise<object|null>} The game, or null if unknown.
  */
 export const getGame = async (gameId) => activeGames.get(gameId) ?? null;
+
+/**
+ * Reports whether a user is currently playing in an active (IN_PROGRESS) game.
+ * Used by presence and lobby to surface an "in game" status.
+ * @param {string} userId - The user id.
+ * @returns {boolean} True when the user participates in an active game.
+ */
+export const isUserInGame = (userId) => {
+  for (const game of activeGames.values()) {
+    if (game.state.status !== 'IN_PROGRESS') {
+      continue;
+    }
+    if (game.playerX.id === userId || game.playerO.id === userId) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * Lists every active (IN_PROGRESS) game a user participates in.
+ * @param {string} userId - The user id.
+ * @returns {Array<object>} The active games.
+ */
+export const getActiveGamesOf = (userId) =>
+  Array.from(activeGames.values()).filter(
+    (game) =>
+      game.state.status === 'IN_PROGRESS' &&
+      (game.playerX.id === userId || game.playerO.id === userId)
+  );
 
 /**
  * Handles a player's move.
@@ -205,9 +245,92 @@ export const handleDisconnect = async (gameId, userId) => {
 };
 
 /**
+ * Pending auto-forfeit timers for players whose sockets dropped mid-game,
+ * keyed as `${gameId}:${userId}`. Within the grace window the player may
+ * reconnect (the timer fires only if they are still offline); once it fires
+ * the game ends as ABANDON and the opponent wins, instead of leaving a stuck
+ * active game blocking the lobby forever.
+ * @type {Map<string, {timer: NodeJS.Timeout, mark: string}>}
+ */
+const disconnectTimers = new Map();
+
+/**
+ * Arms the auto-forfeit grace timer for a player whose socket disconnected
+ * abruptly. Caller must pass the usersService so the callback can re-check
+ * online state at fire time (the player may have reconnected meanwhile).
+ * @param {object} game - The active game the user left.
+ * @param {string} userId - The dropped-out user id.
+ * @param {object} usersService - The presence service (isOnline).
+ * @param {object} [options] - Options.
+ * @param {number} [options.graceMs] - Grace override (defaults to config).
+ * @returns {void}
+ */
+export const scheduleDisconnectForfeit = (game, userId, usersService, { graceMs } = {}) => {
+  const mark = markForUser(game, userId);
+
+  if (!mark) {
+    return;
+  }
+
+  const key = `${game.id}:${userId}`;
+
+  if (disconnectTimers.has(key)) {
+    return;
+  }
+
+  const timer = setTimeout(async () => {
+    disconnectTimers.delete(key);
+
+    const tracked = activeGames.get(game.id);
+
+    if (!tracked || tracked.state.status !== 'IN_PROGRESS') {
+      return;
+    }
+
+    // A reconnect to the app (any socket) resumes play instead of forfeiting.
+    if (usersService?.isOnline?.(userId)) {
+      return;
+    }
+
+    try {
+      tracked.state = TicTacToeEngine.forfeit(tracked.state, mark);
+      await persistFinish(tracked, 'ABANDONED');
+      // Handlers emit game:over on move/leave paths; the timeout path must
+      // notify the players itself.
+      eventBus.emit(INTERNAL_EVENTS.GAME_ENDED, { game: tracked, notifyPlayers: true });
+    } catch (error) {
+      logger.error(`Auto-forfeit failed for game ${game.id}: ${error.message}`);
+    }
+  }, graceMs ?? config.disconnectGraceMs);
+
+  disconnectTimers.set(key, { timer, mark });
+};
+
+/**
+ * Cancels any pending auto-forfeit timer for the pair (e.g. on game:rejoin,
+ * game:move or an explicit game:leave before it fires).
+ * @param {string} gameId - The game id.
+ * @param {string} userId - The user id.
+ * @returns {void}
+ */
+export const clearDisconnectTimer = (gameId, userId) => {
+  const key = `${gameId}:${userId}`;
+  const pending = disconnectTimers.get(key);
+
+  if (pending) {
+    clearTimeout(pending.timer);
+    disconnectTimers.delete(key);
+  }
+};
+
+/**
  * Clears tracked games. Only intended for tests.
  * @returns {void}
  */
 export const clearGames = () => {
   activeGames.clear();
+  for (const { timer } of disconnectTimers.values()) {
+    clearTimeout(timer);
+  }
+  disconnectTimers.clear();
 };

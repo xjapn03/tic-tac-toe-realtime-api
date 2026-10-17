@@ -22,7 +22,7 @@ const emitError = (socket, error) => {
  * @returns {void}
  */
 export const registerLobbyHandlers = (io, socket, deps) => {
-  const { usersService, lobbyService, inviteTtlMs } = deps;
+  const { usersService, lobbyService, gameService, inviteTtlMs } = deps;
   const { id: userId, username } = socket.data.user;
 
   socket.on(EVENTS.CLIENT.LOBBY_INVITE, async ({ toUserId } = {}) => {
@@ -35,8 +35,25 @@ export const registerLobbyHandlers = (io, socket, deps) => {
         return emitError(socket, { code: 'USER_OFFLINE', message: 'User is offline' });
       }
 
-      if (lobbyService.findPendingFor(userId) || lobbyService.findPendingFor(toUserId)) {
-        return emitError(socket, { code: 'USER_BUSY', message: 'User is already in an invitation' });
+      if (gameService?.isUserInGame?.(userId)) {
+        return emitError(socket, {
+          code: 'USER_IN_GAME',
+          message: 'You are in a game',
+        });
+      }
+
+      if (gameService?.isUserInGame?.(toUserId)) {
+        return emitError(socket, {
+          code: 'USER_IN_GAME',
+          message: 'User is in a game',
+        });
+      }
+
+      // An inviter holds a single outgoing invitation at a time, but several
+      // inviters may queue up for the same target (handled one at a time by
+      // the invitee, oldest first).
+      if (lobbyService.hasOutgoingInvitation(userId)) {
+        return emitError(socket, { code: 'USER_BUSY', message: 'You already have a pending invitation' });
       }
 
       const invitation = await lobbyService.createInvitation(userId, toUserId, {

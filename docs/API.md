@@ -44,8 +44,21 @@ Every error response uses the same shape, where `error` is a human readable mess
 
 ### `GET /api/users/online`
 Retrieves the list of currently online users.
-*(Note: Implementation pending)*
-*   **Success Response (200):** `{ "users": [{ "id": "uuid", "username": "playerX" }] }`
+*   **Success Response (200):** `{ "users": [{ "id": "uuid", "username": "playerX", "status": "online" | "in_game" }] }`
+
+### `PUT /api/users/me`
+Renames the authenticated user. Requires `Authorization: Bearer <token>`.
+
+*   **Requirement:** username must satisfy the shared rules (3-20 chars, letters/numbers/underscore).
+*   **Success Response (200):** `{ "user": { "id": "uuid", "username": "newName" }, "token": "<fresh JWT>" }` — replace the previous token: the JWT embeds the username.
+*   **Errors:** `400` invalid username, `409` username already taken, `401` unauthorized.
+
+### `DELETE /api/users/me`
+Permanently deletes the authenticated account. Requires `Authorization: Bearer <token>`.
+
+*   **Effect:** games where the user played (as X, O or winner) are removed by database cascade; the derived scoreboard cleans up automatically.
+*   **Success Response:** `204 No Content`.
+*   **Note:** other devices holding a still-valid JWT keep access until it expires (24h).
 
 ## Games
 

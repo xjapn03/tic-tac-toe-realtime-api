@@ -2,9 +2,9 @@ import { Server } from 'socket.io';
 import { config } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { socketAuthMiddleware } from './socket.auth.middleware.js';
-import { registerPresenceHandlers } from './handlers/presence.handlers.js';
+import { registerPresenceHandlers, broadcastOnline } from './handlers/presence.handlers.js';
 import { registerLobbyHandlers } from './handlers/lobby.handlers.js';
-import { registerGameHandlers, startGameForMatch } from './handlers/game.handlers.js';
+import { registerGameHandlers, startGameForMatch, emitGameOver } from './handlers/game.handlers.js';
 import { eventBus } from './event-bus.js';
 import { userRoom } from './rooms.js';
 import { EVENTS, INTERNAL_EVENTS } from './events.js';
@@ -54,6 +54,29 @@ const ensureInternalListeners = () => {
       .catch((error) =>
         logger.error(`Failed to start game for match ${match.invitationId}: ${error.message}`)
       );
+  });
+
+  // Game lifecycle changes must flip each player's presence status ('online'
+  // <-> 'in_game') on the shared users:online broadcast. Timeout-forfeits also
+  // have to deliver game:over, since no client action triggered the finish.
+  const broadcastPresence = () => {
+    if (currentIo) {
+      broadcastOnline(currentIo, { usersService, gameService });
+    }
+  };
+  // A profile rename must refresh the presence registry (otherwise the old
+  // name would persist until socket death) and re-broadcast the online list.
+  eventBus.on(INTERNAL_EVENTS.USER_RENAMED, ({ user }) => {
+    usersService.updateOnlineUsername(user.id, user.username);
+    broadcastPresence();
+  });
+
+  eventBus.on(INTERNAL_EVENTS.GAME_STARTED, broadcastPresence);
+  eventBus.on(INTERNAL_EVENTS.GAME_ENDED, ({ game, notifyPlayers } = {}) => {
+    broadcastPresence();
+    if (notifyPlayers && currentIo) {
+      emitGameOver(currentIo, game);
+    }
   });
 };
 

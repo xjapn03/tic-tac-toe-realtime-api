@@ -14,9 +14,9 @@ If the token is missing or invalid, the server rejects the connection with a `co
 
 | Event Name | Payload | Description |
 |---|---|---|
-| `lobby:invite` | `{ toUserId: string }` | Sends a game invitation to a specific online user. |
-| `lobby:invite:accept` | `{ inviteId: string }` | Accepts a pending invitation. |
-| `lobby:invite:decline`| `{ inviteId: string }` | Declines a pending invitation. |
+| `lobby:invite` | `{ toUserId: string }` | Sends a game invitation to a specific online user. An inviter holds a single outgoing invitation at a time; several inviters may queue for the same target. |
+| `lobby:invite:accept` | `{ inviteId: string }` | Accepts the **head** (oldest) pending invitation. Any other invitation in the invitee's queue is expired. |
+| `lobby:invite:decline`| `{ inviteId: string }` | Declines the **head** (oldest) pending invitation; the next one in the queue becomes actionable. |
 | `game:move` | `{ gameId: string, position: number }` | Plays a mark (X or O) at the specified board position (0-8). |
 | `game:leave` | `{ gameId: string }` | Abandons an ongoing game (forfeit). |
 | `game:rejoin` | `{ gameId: string }` | Requests to rejoin an ongoing game. The server responds only to the requesting socket with `game:state` (if active) or `game:over` (if finished). If not found or not a player: `error:event` with code `GAME_NOT_FOUND` or `NOT_A_PLAYER`. |
@@ -25,13 +25,13 @@ If the token is missing or invalid, the server rejects the connection with a `co
 
 | Event Name | Payload | Description |
 |---|---|---|
-| `users:online` | `{ users: Array<{id: string, username: string}> }` | Broadcasts the updated list of online users. **Rule:** Includes all connected users, INCLUDING the client itself; the client is responsible for filtering. Emitted to all when someone connects/disconnects, and to the newly connected socket. |
+| `users:online` | `{ users: Array<{id: string, username: string, status: 'online'\|'in_game'}> }` | Broadcasts the updated list of online users. **Rule:** Includes all connected users, INCLUDING the client itself; the client is responsible for filtering. Emitted to all when someone connects/disconnects, when a game starts/ends (status flip), and to the newly connected socket. |
 | `lobby:invite:received` | `{ inviteId: string, fromUsername: string }` | Notifies a user they received an invitation. |
 | `lobby:invite:declined` | `{ inviteId: string, toUsername: string }` | Notifies the inviter that their invitation was declined. |
 | `lobby:invite:expired` | `{ inviteId: string }` | Notifies both the inviter and invitee that a pending invitation has expired. |
 | `game:started` | `{ gameId: string, playerX: string, playerO: string }` | Emitted to both players when a game begins. **Rule:** ALWAYS followed by a `game:state` with the initial board and `currentTurn` (X starts). The client never assumes the initial state. |
 | `game:state` | `{ gameId: string, board: Array<string\|null>, currentTurn: string }` | Broadcasts the new game state after a move. |
-| `game:over` | `{ gameId: string, result: string, winner: string\|null }` | Emitted when a game ends (win, draw, or abandon). |
+| `game:over` | `{ gameId: string, result: string, winner: string\|null }` | Emitted when a game ends (win, draw, or abandon), including the auto-forfeit scheduled after `DISCONNECT_GRACE_MS` when a player drops and never reconnects. |
 | `error:event` | `{ code: string, message: string }` | Generic error event sent to a specific client if an action fails. |
 
 ## Error Codes
@@ -39,10 +39,14 @@ The `error:event` uses the following error codes:
 * `UNAUTHORIZED`
 * `USER_OFFLINE`
 * `USER_BUSY`
+* `USER_IN_GAME`
 * `INVITE_NOT_FOUND`
 * `INVITE_EXPIRED`
+* `INVITE_NOT_HEAD`
 * `GAME_NOT_FOUND`
 * `NOT_A_PLAYER`
 * `NOT_YOUR_TURN`
 * `INVALID_MOVE`
 * `GAME_FINISHED`
+
+`USER_BUSY` means the inviter already has an outgoing invitation in flight (invite once) or is otherwise unavailable. `USER_IN_GAME` means the target (or inviter) is currently playing an active game. `INVITE_NOT_HEAD` means the invitee tried to act on a queued invitation while an older one is still pending; they must accept or decline the head first.
