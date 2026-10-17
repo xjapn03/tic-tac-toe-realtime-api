@@ -7,6 +7,9 @@ import prisma from '../../db/prisma.js';
  * results (`X_WIN`/`O_WIN`) **and** forfeits (`ABANDON`), where the player who
  * stayed is the winner. Draws have `winnerId === null` and are excluded.
  *
+ * Games involving the CPU are ignored entirely (neither the CPU nor the human
+ * who played it scores), so bot matches never inflate the ranking.
+ *
  * Uses a single aggregation query (`groupBy winnerId`) plus one lookup of the
  * usernames, so the cost does not grow with the number of games. Only players
  * with at least one win are returned, ordered by wins descending.
@@ -14,10 +17,18 @@ import prisma from '../../db/prisma.js';
  * @returns {Promise<Array<{username: string, wins: number}>>}
  */
 export const getRanking = async () => {
+  const bots = await prisma.user.findMany({
+    where: { isBot: true },
+    select: { id: true },
+  });
+  const botIds = bots.map((bot) => bot.id);
+
   const groupedWins = await prisma.game.groupBy({
     by: ['winnerId'],
     where: {
       winnerId: { not: null },
+      playerXId: { notIn: botIds },
+      playerOId: { notIn: botIds },
     },
     _count: { _all: true },
   });
