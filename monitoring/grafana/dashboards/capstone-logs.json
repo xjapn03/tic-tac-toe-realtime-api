@@ -1,0 +1,90 @@
+{
+  "title": "Capstone - RED por logs (Loki)",
+  "uid": "capstone-red-logs",
+  "tags": ["capstone"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "refresh": "5s",
+  "time": { "from": "now-30m", "to": "now" },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Rate: peticiones HTTP / min por metodo",
+      "type": "timeseries",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (method) (rate({service=\"backend\"} | regexp `message\":\"(?P<method>[A-Z]+) (?P<http_path>[^\"]+)` | method=~\"GET|POST|PUT|DELETE|PATCH\" [1m])) * 60"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "reqpm" },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 }
+    },
+    {
+      "id": 2,
+      "title": "Errores del nivel warn/error / min",
+      "type": "timeseries",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (level) (rate({service=\"backend\"} | json | level=~\"warn|error\" [1m])) * 60"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "reqpm" },
+        "overrides": []
+      },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 }
+    },
+    {
+      "id": 3,
+      "title": "Top paths HTTP (volumen, ventana 2m)",
+      "type": "timeseries",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "topk(5, sum by (http_path) (count_over_time({service=\"backend\"} | regexp `message\":\"(?P<method>[A-Z]+) (?P<http_path>[^\"]+)` | method=~\"GET|POST|PUT|DELETE|PATCH\" [2m])))"
+        }
+      ],
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 8 }
+    },
+    {
+      "id": 4,
+      "title": "Eventos totales del backend (5m)",
+      "type": "stat",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(count_over_time({service=\"backend\"}[5m]))",
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "ceil_value": true },
+        "overrides": []
+      },
+      "gridPos": { "h": 9, "w": 6, "x": 12, "y": 8 }
+    },
+    {
+      "id": 5,
+      "title": "Logs del backend en vivo",
+      "type": "logs",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{service=\"backend\"}"
+        }
+      ],
+      "gridPos": { "h": 10, "w": 24, "x": 0, "y": 17 }
+    }
+  ]
+}
