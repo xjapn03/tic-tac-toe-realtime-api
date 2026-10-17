@@ -7,6 +7,7 @@ export const EVENTS = Object.freeze({
     LOBBY_INVITE: 'lobby:invite',
     LOBBY_INVITE_ACCEPT: 'lobby:invite:accept',
     LOBBY_INVITE_DECLINE: 'lobby:invite:decline',
+    LOBBY_INVITATIONS_REQUEST: 'lobby:invitations:request',
     GAME_MOVE: 'game:move',
     GAME_LEAVE: 'game:leave',
     GAME_REJOIN: 'game:rejoin',
@@ -14,8 +15,10 @@ export const EVENTS = Object.freeze({
   SERVER: {
     USERS_ONLINE: 'users:online',
     LOBBY_INVITE_RECEIVED: 'lobby:invite:received',
+    LOBBY_INVITE_SENT: 'lobby:invite:sent',
     LOBBY_INVITE_DECLINED: 'lobby:invite:declined',
     LOBBY_INVITE_EXPIRED: 'lobby:invite:expired',
+    LOBBY_INVITATIONS: 'lobby:invitations',
     GAME_STARTED: 'game:started',
     GAME_STATE: 'game:state',
     GAME_OVER: 'game:over',
@@ -42,11 +45,11 @@ export const INTERNAL_EVENTS = Object.freeze({
 export const ERROR_CODES = Object.freeze({
   UNAUTHORIZED: 'UNAUTHORIZED',
   USER_OFFLINE: 'USER_OFFLINE',
-  USER_BUSY: 'USER_BUSY',
   USER_IN_GAME: 'USER_IN_GAME',
   INVITE_NOT_FOUND: 'INVITE_NOT_FOUND',
   INVITE_EXPIRED: 'INVITE_EXPIRED',
   INVITE_NOT_HEAD: 'INVITE_NOT_HEAD',
+  INVITE_DUPLICATE: 'INVITE_DUPLICATE',
   GAME_NOT_FOUND: 'GAME_NOT_FOUND',
   NOT_A_PLAYER: 'NOT_A_PLAYER',
   NOT_YOUR_TURN: 'NOT_YOUR_TURN',
@@ -70,6 +73,42 @@ export const ERROR_CODES = Object.freeze({
  * @typedef {object} InviteExpiredPayload
  * @property {string} inviteId - ID of the expired invitation.
  */
+/**
+ * @typedef {object} InviteExpiredPayload
+ * @property {string} inviteId - ID of the expired invitation.
+ */
+
+/**
+ * @typedef {object} InviteSentPayload
+ * @property {string} inviteId - ID of the created invitation.
+ * @property {string} toUserId - ID of the invited user.
+ * @property {string|null} toUsername - Username of the invited user (null if unresolvable).
+ */
+
+/**
+ * @typedef {object} IncomingInvitationView
+ * @property {string} inviteId - ID of the invitation.
+ * @property {string} fromUserId - Inviter database user ID.
+ * @property {string|null} fromUsername - Inviter username (null if unresolvable).
+ * @property {number} expiresAt - Epoch ms when the invitation auto-expires.
+ */
+
+/**
+ * @typedef {object} OutgoingInvitationView
+ * @property {string} inviteId - ID of the invitation.
+ * @property {string} toUserId - Invitee database user ID.
+ * @property {string|null} toUsername - Invitee username (null if unresolvable).
+ * @property {number} expiresAt - Epoch ms when the invitation auto-expires.
+ */
+
+/**
+ * @typedef {object} LobbyInvitationsPayload
+ * @property {Array<IncomingInvitationView>} incoming - Pending invitations TO this user, oldest first (the queue).
+ * @property {Array<OutgoingInvitationView>} outgoing - Pending invitations FROM this user, oldest first.
+ */
+
+/**
+ * @typedef {object} ErrorPayload
 
 /**
  * @typedef {object} ErrorPayload
