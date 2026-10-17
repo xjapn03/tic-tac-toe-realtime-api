@@ -1,4 +1,6 @@
 import prisma from '../../db/prisma.js';
+import { config } from '../../config/env.js';
+import { logger } from '../../config/logger.js';
 import { ERROR_CODES, INTERNAL_EVENTS } from '../../realtime/events.js';
 import { eventBus } from '../../realtime/event-bus.js';
 import { TicTacToeEngine } from './tictactoe.engine.js';
@@ -134,7 +136,6 @@ export const createGame = async (playerXId, playerOId) => {
 
   return activeGame;
 };
-
 /**
  * Gets a tracked game.
  * @param {string} gameId - The game id.
@@ -244,9 +245,92 @@ export const handleDisconnect = async (gameId, userId) => {
 };
 
 /**
+ * Pending auto-forfeit timers for players whose sockets dropped mid-game,
+ * keyed as `${gameId}:${userId}`. Within the grace window the player may
+ * reconnect (the timer fires only if they are still offline); once it fires
+ * the game ends as ABANDON and the opponent wins, instead of leaving a stuck
+ * active game blocking the lobby forever.
+ * @type {Map<string, {timer: NodeJS.Timeout, mark: string}>}
+ */
+const disconnectTimers = new Map();
+
+/**
+ * Arms the auto-forfeit grace timer for a player whose socket disconnected
+ * abruptly. Caller must pass the usersService so the callback can re-check
+ * online state at fire time (the player may have reconnected meanwhile).
+ * @param {object} game - The active game the user left.
+ * @param {string} userId - The dropped-out user id.
+ * @param {object} usersService - The presence service (isOnline).
+ * @param {object} [options] - Options.
+ * @param {number} [options.graceMs] - Grace override (defaults to config).
+ * @returns {void}
+ */
+export const scheduleDisconnectForfeit = (game, userId, usersService, { graceMs } = {}) => {
+  const mark = markForUser(game, userId);
+
+  if (!mark) {
+    return;
+  }
+
+  const key = `${game.id}:${userId}`;
+
+  if (disconnectTimers.has(key)) {
+    return;
+  }
+
+  const timer = setTimeout(async () => {
+    disconnectTimers.delete(key);
+
+    const tracked = activeGames.get(game.id);
+
+    if (!tracked || tracked.state.status !== 'IN_PROGRESS') {
+      return;
+    }
+
+    // A reconnect to the app (any socket) resumes play instead of forfeiting.
+    if (usersService?.isOnline?.(userId)) {
+      return;
+    }
+
+    try {
+      tracked.state = TicTacToeEngine.forfeit(tracked.state, mark);
+      await persistFinish(tracked, 'ABANDONED');
+      // Handlers emit game:over on move/leave paths; the timeout path must
+      // notify the players itself.
+      eventBus.emit(INTERNAL_EVENTS.GAME_ENDED, { game: tracked, notifyPlayers: true });
+    } catch (error) {
+      logger.error(`Auto-forfeit failed for game ${game.id}: ${error.message}`);
+    }
+  }, graceMs ?? config.disconnectGraceMs);
+
+  disconnectTimers.set(key, { timer, mark });
+};
+
+/**
+ * Cancels any pending auto-forfeit timer for the pair (e.g. on game:rejoin,
+ * game:move or an explicit game:leave before it fires).
+ * @param {string} gameId - The game id.
+ * @param {string} userId - The user id.
+ * @returns {void}
+ */
+export const clearDisconnectTimer = (gameId, userId) => {
+  const key = `${gameId}:${userId}`;
+  const pending = disconnectTimers.get(key);
+
+  if (pending) {
+    clearTimeout(pending.timer);
+    disconnectTimers.delete(key);
+  }
+};
+
+/**
  * Clears tracked games. Only intended for tests.
  * @returns {void}
  */
 export const clearGames = () => {
   activeGames.clear();
+  for (const { timer } of disconnectTimers.values()) {
+    clearTimeout(timer);
+  }
+  disconnectTimers.clear();
 };

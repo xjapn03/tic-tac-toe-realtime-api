@@ -297,3 +297,152 @@ describe('Gameplay over Socket.IO (integration)', function () {
     assert.equal((await error).code, 'USER_IN_GAME');
   });
 });
+
+describe('Gameplay disconnect grace (auto-forfeit)', function () {
+  this.timeout(15000);
+
+  let httpServer;
+  let ioServer;
+  let baseUrl;
+  let databaseAvailable = true;
+
+  const createdUserIds = [];
+  const graceClients = [];
+
+  before(async function () {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+    } catch (error) {
+      databaseAvailable = false;
+      logger.warn(`Disconnect grace tests skipped: database unavailable (${error.message})`);
+    }
+
+    await new Promise((resolve) => {
+      httpServer = http.createServer(app);
+      // Short grace so the timeout path is testable within the suite budget.
+      ioServer = createSocketServer(httpServer, { disconnectGraceMs: 300 });
+      httpServer.listen(0, () => {
+        baseUrl = `http://localhost:${httpServer.address().port}`;
+        resolve();
+      });
+    });
+  });
+
+  after(async () => {
+    ioServer.close();
+    await new Promise((resolve) => httpServer.close(resolve));
+
+    if (databaseAvailable && createdUserIds.length > 0) {
+      await prisma.game.deleteMany({
+        where: {
+          OR: [{ playerXId: { in: createdUserIds } }, { playerOId: { in: createdUserIds } }],
+        },
+      });
+      await prisma.user.deleteMany({ where: { id: { in: createdUserIds } } });
+    }
+  });
+
+  beforeEach(function () {
+    if (!databaseAvailable) {
+      this.skip();
+    }
+  });
+
+  afterEach(() => {
+    while (graceClients.length > 0) {
+      graceClients.pop().close();
+    }
+  });
+
+  const createUser = async (label) => {
+    const username = uniqueUsername(label);
+    const user = await prisma.user.create({
+      data: { username, passwordHash: 'not-a-real-hash' },
+      select: { id: true, username: true },
+    });
+    createdUserIds.push(user.id);
+    return user;
+  };
+
+  const openClient = (user) => {
+    const client = ioClient(baseUrl, {
+      auth: { token: signToken(user) },
+      transports: ['websocket'],
+      reconnection: false,
+    });
+    graceClients.push(client);
+    return { client, connected: new Promise((r) => client.once('connect', r)) };
+  };
+
+  const next = (emitter, event) => new Promise((r) => emitter.once(event, r));
+
+  const startGame = async () => {
+    const inviterUser = await createUser('x');
+    const inviteeUser = await createUser('o');
+
+    const inviter = openClient(inviterUser);
+    const invitee = openClient(inviteeUser);
+    await Promise.all([inviter.connected, invitee.connected]);
+
+    const received = next(invitee.client, EVENTS.SERVER.LOBBY_INVITE_RECEIVED);
+    inviter.client.emit(EVENTS.CLIENT.LOBBY_INVITE, { toUserId: inviteeUser.id });
+    const { inviteId } = await received;
+
+    const started = next(inviter.client, EVENTS.SERVER.GAME_STARTED);
+    const initialState = next(inviter.client, EVENTS.SERVER.GAME_STATE);
+    invitee.client.emit(EVENTS.CLIENT.LOBBY_INVITE_ACCEPT, { inviteId });
+
+    const startedPayload = await started;
+    await initialState;
+
+    return {
+      x: { user: inviterUser, ...inviter },
+      o: { user: inviteeUser, ...invitee },
+      gameId: startedPayload.gameId,
+    };
+  };
+
+  it('awards the opponent with ABANDON when a player drops and never reconnects', async () => {
+    const game = await startGame();
+
+    const over = next(game.x.client, EVENTS.SERVER.GAME_OVER);
+    game.o.client.disconnect(true);
+
+    const payload = await over;
+    assert.equal(payload.result, 'ABANDON');
+    assert.equal(payload.winner, game.x.user.username);
+
+    const persisted = await prisma.game.findUnique({ where: { id: game.gameId } });
+    assert.equal(persisted.status, 'ABANDONED');
+    assert.equal(persisted.winnerId, game.x.user.id);
+  });
+
+  it('lets a player reconnect and resume instead of forfeiting inside the window', async () => {
+    const game = await startGame();
+
+    // Records any late game:over on X's side to spot an unwanted forfeit.
+    let overSeen = false;
+    const rememberOver = () => {
+      overSeen = true;
+    };
+    game.x.client.on(EVENTS.SERVER.GAME_OVER, rememberOver);
+
+    game.o.client.disconnect(true);
+
+    // O reconnects immediately (fresh socket, same user) before the grace ends.
+    const returned = openClient(game.o.user);
+    await returned.connected;
+    const rejoined = next(returned.client, EVENTS.SERVER.GAME_STATE);
+    returned.client.emit(EVENTS.CLIENT.GAME_REJOIN, { gameId: game.gameId });
+    assert.equal((await rejoined).board.every((cell) => cell === null), true);
+
+    // Outlives the grace window: the game must NOT be auto-forfeited.
+    await new Promise((r) => setTimeout(r, 800));
+    assert.equal(overSeen, false);
+
+    // The game remains playable: X moves successfully.
+    const state = next(game.x.client, EVENTS.SERVER.GAME_STATE);
+    game.x.client.emit(EVENTS.CLIENT.GAME_MOVE, { gameId: game.gameId, position: 0 });
+    assert.equal((await state).board[0], 'X');
+  });
+});

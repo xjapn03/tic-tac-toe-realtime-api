@@ -14,4 +14,5 @@ export const config = {
   bcryptRounds: parseInt(process.env.BCRYPT_ROUNDS, 10) || 10,
   corsOrigin: process.env.CORS_ORIGIN || '*',
   logLevel: process.env.LOG_LEVEL || 'info',
+  disconnectGraceMs: parseInt(process.env.DISCONNECT_GRACE_MS, 10) || 10000,
 };

@@ -31,7 +31,7 @@ If the token is missing or invalid, the server rejects the connection with a `co
 | `lobby:invite:expired` | `{ inviteId: string }` | Notifies both the inviter and invitee that a pending invitation has expired. |
 | `game:started` | `{ gameId: string, playerX: string, playerO: string }` | Emitted to both players when a game begins. **Rule:** ALWAYS followed by a `game:state` with the initial board and `currentTurn` (X starts). The client never assumes the initial state. |
 | `game:state` | `{ gameId: string, board: Array<string\|null>, currentTurn: string }` | Broadcasts the new game state after a move. |
-| `game:over` | `{ gameId: string, result: string, winner: string\|null }` | Emitted when a game ends (win, draw, or abandon). |
+| `game:over` | `{ gameId: string, result: string, winner: string\|null }` | Emitted when a game ends (win, draw, or abandon), including the auto-forfeit scheduled after `DISCONNECT_GRACE_MS` when a player drops and never reconnects. |
 | `error:event` | `{ code: string, message: string }` | Generic error event sent to a specific client if an action fails. |
 
 ## Error Codes

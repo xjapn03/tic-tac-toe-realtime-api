@@ -91,6 +91,16 @@ export const startGameForMatch = async (io, gameService, match) => {
 };
 
 /**
+ * Emits `game:over` to both players (all of their sockets).
+ * @param {import('socket.io').Server} io - The Socket.IO server instance.
+ * @param {object} game - The finished game.
+ * @returns {void}
+ */
+export const emitGameOver = (io, game) => {
+  toPlayers(io, game, EVENTS.SERVER.GAME_OVER, overPayload(game));
+};
+
+/**
  * Registers handlers for game actions (moves, leave, rejoin).
  * @param {import('socket.io').Server} io - The Socket.IO server instance.
  * @param {import('socket.io').Socket} socket - The connected socket.
@@ -98,11 +108,23 @@ export const startGameForMatch = async (io, gameService, match) => {
  * @returns {void}
  */
 export const registerGameHandlers = (io, socket, deps) => {
-  const { gameService } = deps;
+  const { gameService, usersService } = deps;
   const { id: userId } = socket.data.user;
+
+  // An abrupt socket drop (tab close, network loss) schedules an auto-forfeit
+  // after the grace window; reconnecting within it resumes the game.
+  socket.on('disconnect', () => {
+    for (const game of gameService.getActiveGamesOf?.(userId) ?? []) {
+      gameService.scheduleDisconnectForfeit?.(game, userId, usersService, {
+        graceMs: deps.disconnectGraceMs,
+      });
+    }
+  });
 
   socket.on(EVENTS.CLIENT.GAME_MOVE, async ({ gameId, position } = {}) => {
     try {
+      // An incoming move proves the player is live: cancel their forfeit timer.
+      gameService.clearDisconnectTimer?.(gameId, userId);
       const { game, finished } = await gameService.handleMove(gameId, userId, position);
 
       toPlayers(io, game, EVENTS.SERVER.GAME_STATE, statePayload(game));
@@ -117,6 +139,7 @@ export const registerGameHandlers = (io, socket, deps) => {
 
   socket.on(EVENTS.CLIENT.GAME_LEAVE, async ({ gameId } = {}) => {
     try {
+      gameService.clearDisconnectTimer?.(gameId, userId);
       const { game } = await gameService.handleDisconnect(gameId, userId);
 
       toPlayers(io, game, EVENTS.SERVER.GAME_OVER, overPayload(game));
@@ -136,6 +159,9 @@ export const registerGameHandlers = (io, socket, deps) => {
       if (game.playerX.id !== userId && game.playerO.id !== userId) {
         return emitError(socket, { code: 'NOT_A_PLAYER', message: 'You are not a player in this game' });
       }
+
+      // The player is back: cancel their pending auto-forfeit.
+      gameService.clearDisconnectTimer?.(gameId, userId);
 
       // Respond only to the requesting socket.
       if (game.state.status === 'IN_PROGRESS') {
