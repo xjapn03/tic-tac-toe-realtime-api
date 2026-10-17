@@ -4,6 +4,8 @@ import { logger } from '../../config/logger.js';
 import { ERROR_CODES, INTERNAL_EVENTS } from '../../realtime/events.js';
 import { eventBus } from '../../realtime/event-bus.js';
 import { TicTacToeEngine } from './tictactoe.engine.js';
+import { BOT_USER_ID } from '../../config/bot.js';
+import { ensureBotUser } from './bot.service.js';
 import * as gameRepository from './game.repository.js';
 
 /**
@@ -136,6 +138,19 @@ export const createGame = async (playerXId, playerOId) => {
 
   return activeGame;
 };
+/**
+ * Creates a new game between a human player (X) and the CPU (O).
+ *
+ * Ensures the CPU account exists first, so the `Game.playerOId` foreign key is
+ * always satisfiable. X plays first, so no CPU turn is scheduled at creation.
+ * @param {string} playerXId - The human player id (plays X).
+ * @returns {Promise<object>} The active game.
+ */
+export const createBotGame = async (playerXId) => {
+  await ensureBotUser();
+  return createGame(playerXId, BOT_USER_ID);
+};
+
 /**
  * Gets a tracked game.
  * @param {string} gameId - The game id.

@@ -3,6 +3,8 @@ import request from 'supertest';
 import app from '../../src/app.js';
 import prisma from '../../src/db/prisma.js';
 import { logger } from '../../src/config/logger.js';
+import { BOT_USER_ID, BOT_USERNAME } from '../../src/config/bot.js';
+import { ensureBotUser } from '../../src/modules/games/bot.service.js';
 
 const USERNAME_PREFIX = 'it_score_';
 
@@ -153,6 +155,27 @@ describe('Scoreboard REST API (integration)', function () {
       assert.equal(res.status, 200);
       const entry = res.body.leaderboard.find((item) => item.username === winner.username);
       assert.deepEqual(Object.keys(entry).sort(), ['username', 'wins']);
+    });
+
+    it('should exclude games involving the CPU from the ranking', async () => {
+      // Arrange: a human who beats the CPU must not appear in the ranking.
+      await ensureBotUser();
+      const human = await createUser('vsbot');
+      await createFinishedGame(human.id, BOT_USER_ID, human.id, 'X_WIN');
+
+      // Act
+      const res = await request(app).get('/api/scoreboard');
+
+      // Assert
+      assert.equal(res.status, 200);
+      assert.equal(
+        res.body.leaderboard.some((entry) => entry.username === BOT_USERNAME),
+        false
+      );
+      assert.equal(
+        res.body.leaderboard.some((entry) => entry.username === human.username),
+        false
+      );
     });
   });
 });

@@ -1,5 +1,9 @@
 import { EVENTS } from '../events.js';
 import { userRoom } from '../rooms.js';
+import { config } from '../../config/env.js';
+import { logger } from '../../config/logger.js';
+import { BOT_USER_ID, isBotId } from '../../config/bot.js';
+import { chooseMove } from '../../modules/games/bot.strategy.js';
 
 /**
  * Sends a generic error event to a single socket.
@@ -79,7 +83,11 @@ const overPayload = (game) => ({
  * @returns {Promise<void>}
  */
 export const startGameForMatch = async (io, gameService, match) => {
-  const game = await gameService.createGame(match.playerXId, match.playerOId);
+  // A match whose O player is the CPU becomes a single-player game; the CPU
+  // account is created on demand so its foreign key always resolves.
+  const game = isBotId(match.playerOId)
+    ? await gameService.createBotGame(match.playerXId)
+    : await gameService.createGame(match.playerXId, match.playerOId);
 
   // Contract: game:started is ALWAYS followed by game:state.
   toPlayers(io, game, EVENTS.SERVER.GAME_STARTED, {
@@ -101,6 +109,86 @@ export const emitGameOver = (io, game) => {
 };
 
 /**
+ * Pending CPU-move timers, keyed by game id, so a leave/finish can cancel a
+ * queued CPU turn before it fires.
+ * @type {Map<string, NodeJS.Timeout>}
+ */
+const botTimers = new Map();
+
+/**
+ * Cancels a pending CPU-move timer for a game, if any.
+ * @param {string} gameId - The game id.
+ * @returns {void}
+ */
+const clearBotTimer = (gameId) => {
+  const timer = botTimers.get(gameId);
+
+  if (timer) {
+    clearTimeout(timer);
+    botTimers.delete(gameId);
+  }
+};
+
+/**
+ * Tells whether the CPU is the player to move in a bot game.
+ * @param {object} game - The active game.
+ * @returns {boolean} True when it is the CPU's turn.
+ */
+const isBotTurn = (game) => isBotId(game.playerO.id) && game.state.currentTurn === 'O';
+
+/**
+ * Schedules the CPU's move after a short delay, so the turn feels natural.
+ *
+ * Re-reads the tracked game at fire time and re-checks its status, so a game
+ * that finished (human left/forfeited) or a stale timer never plays a move on
+ * a dead game.
+ * @param {import('socket.io').Server} io - The Socket.IO server instance.
+ * @param {object} gameService - The game service.
+ * @param {object} game - The active game.
+ * @param {number} delayMs - Delay before the CPU plays.
+ * @returns {void}
+ */
+const scheduleBotMove = (io, gameService, game, delayMs) => {
+  if (botTimers.has(game.id)) {
+    return;
+  }
+
+  const timer = setTimeout(async () => {
+    botTimers.delete(game.id);
+
+    try {
+      const tracked = await gameService.getGame(game.id);
+
+      if (!tracked || tracked.state.status !== 'IN_PROGRESS' || !isBotTurn(tracked)) {
+        return;
+      }
+
+      const position = chooseMove(tracked.state.board, 'O');
+
+      if (position === null) {
+        return;
+      }
+
+      const { game: updated, finished } = await gameService.handleMove(
+        game.id,
+        BOT_USER_ID,
+        position
+      );
+
+      toPlayers(io, updated, EVENTS.SERVER.GAME_STATE, statePayload(updated));
+
+      if (finished) {
+        toPlayers(io, updated, EVENTS.SERVER.GAME_OVER, overPayload(updated));
+      }
+    } catch (error) {
+      logger.error(`CPU move failed for game ${game.id}: ${error.message}`);
+    }
+  }, delayMs);
+
+  botTimers.set(game.id, timer);
+};
+
+/**
  * Registers handlers for game actions (moves, leave, rejoin).
  * @param {import('socket.io').Server} io - The Socket.IO server instance.
  * @param {import('socket.io').Socket} socket - The connected socket.
@@ -109,6 +197,7 @@ export const emitGameOver = (io, game) => {
  */
 export const registerGameHandlers = (io, socket, deps) => {
   const { gameService, usersService } = deps;
+  const botDelayMs = deps.botMoveDelayMs ?? config.botMoveDelayMs;
   const { id: userId } = socket.data.user;
 
   // An abrupt socket drop (tab close, network loss) schedules an auto-forfeit
@@ -130,7 +219,10 @@ export const registerGameHandlers = (io, socket, deps) => {
       toPlayers(io, game, EVENTS.SERVER.GAME_STATE, statePayload(game));
 
       if (finished) {
+        clearBotTimer(game.id);
         toPlayers(io, game, EVENTS.SERVER.GAME_OVER, overPayload(game));
+      } else if (isBotTurn(game)) {
+        scheduleBotMove(io, gameService, game, botDelayMs);
       }
     } catch (error) {
       emitError(socket, error);
@@ -139,6 +231,7 @@ export const registerGameHandlers = (io, socket, deps) => {
 
   socket.on(EVENTS.CLIENT.GAME_LEAVE, async ({ gameId } = {}) => {
     try {
+      clearBotTimer(gameId);
       gameService.clearDisconnectTimer?.(gameId, userId);
       const { game } = await gameService.handleDisconnect(gameId, userId);
 
@@ -166,6 +259,12 @@ export const registerGameHandlers = (io, socket, deps) => {
       // Respond only to the requesting socket.
       if (game.state.status === 'IN_PROGRESS') {
         socket.emit(EVENTS.SERVER.GAME_STATE, statePayload(game));
+
+        // A bot game could be waiting on the CPU (e.g. after a restart lost the
+        // pending timer); nudge the CPU so the rejoined player is never stuck.
+        if (isBotTurn(game)) {
+          scheduleBotMove(io, gameService, game, botDelayMs);
+        }
       } else {
         socket.emit(EVENTS.SERVER.GAME_OVER, overPayload(game));
       }

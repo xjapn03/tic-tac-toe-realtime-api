@@ -52,7 +52,9 @@ const ensureInternalListeners = () => {
     Promise.resolve()
       .then(() => startGameForMatch(currentIo, gameService, match))
       .catch((error) =>
-        logger.error(`Failed to start game for match ${match.invitationId}: ${error.message}`)
+        logger.error(
+          `Failed to start game for match ${match.playerXId} vs ${match.playerOId}: ${error.message}`
+        )
       );
   });
 
