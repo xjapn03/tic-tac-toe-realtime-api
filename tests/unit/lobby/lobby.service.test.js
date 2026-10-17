@@ -2,12 +2,14 @@ import assert from 'assert';
 import {
   createInvitation,
   getInvitation,
-  hasOutgoingInvitation,
+  hasOutgoingInvitationTo,
   listIncomingInvitations,
+  listOutgoingInvitations,
   headIncomingInvitation,
   acceptInvitation,
   declineInvitation,
   expireInvitation,
+  clearInvitationsInvolving,
   clearInvitations,
 } from '../../../src/modules/lobby/lobby.service.js';
 import { eventBus } from '../../../src/realtime/event-bus.js';
@@ -27,13 +29,42 @@ describe('lobby.service invitations', () => {
     assert.deepEqual(getInvitation(invitation.id), invitation);
   });
 
-  it('reports an outgoing invitation for the inviter only', async () => {
+  it('tracks a pending outgoing invitation per (inviter, target) pair', async () => {
     const invitation = await createInvitation('a', 'b');
 
-    assert.equal(hasOutgoingInvitation('a'), true);
-    assert.equal(hasOutgoingInvitation('b'), false);
-    assert.equal(hasOutgoingInvitation('c'), false);
+    assert.equal(hasOutgoingInvitationTo('a', 'b'), true);
+    assert.equal(hasOutgoingInvitationTo('a', 'c'), false);
+    assert.equal(hasOutgoingInvitationTo('b', 'a'), false);
+    assert.equal(hasOutgoingInvitationTo('c', 'b'), false);
     assert.equal(getInvitation(invitation.id).toUserId, 'b');
+  });
+
+  it('lets an inviter hold several outgoing invitations to different targets', async () => {
+    const first = await createInvitation('a', 'b');
+    const second = await createInvitation('a', 'c');
+
+    assert.deepEqual(
+      listOutgoingInvitations('a').map((invitation) => invitation.id),
+      [first.id, second.id]
+    );
+    assert.equal(hasOutgoingInvitationTo('a', 'b'), true);
+    assert.equal(hasOutgoingInvitationTo('a', 'c'), true);
+  });
+
+  it('rejects a duplicate invitation to the same target', async () => {
+    await createInvitation('a', 'b');
+
+    await assert.rejects(() => createInvitation('a', 'b'), {
+      code: ERROR_CODES.INVITE_DUPLICATE,
+    });
+  });
+
+  it('allows re-inviting a target once the previous invitation is gone', async () => {
+    const first = await createInvitation('a', 'b');
+    await declineInvitation(first.id, 'b');
+
+    const second = await createInvitation('a', 'b');
+    assert.equal(second.toUserId, 'b');
   });
 
   it('queues several invitations for the same invitee, oldest first', async () => {
@@ -177,5 +208,42 @@ describe('lobby.service invitations', () => {
 
     assert.deepEqual((await expired).invitation.id, invitation.id);
     assert.equal(getInvitation(invitation.id), null);
+  });
+
+  it('reports INVITE_EXPIRED (not NOT_FOUND) when acting after auto-expiry', async () => {
+    const expired = new Promise((resolve) =>
+      eventBus.once(INTERNAL_EVENTS.INVITE_EXPIRED, resolve)
+    );
+    const invitation = await createInvitation('a', 'b', { ttlMs: 20 });
+    await expired;
+
+    // The invitation is already gone from the store, but a slow client that
+    // clicks "Accept" must still learn that it EXPIRED, not that it is unknown.
+    await assert.rejects(() => acceptInvitation(invitation.id, 'b'), {
+      code: ERROR_CODES.INVITE_EXPIRED,
+    });
+    await assert.rejects(() => declineInvitation(invitation.id, 'b'), {
+      code: ERROR_CODES.INVITE_EXPIRED,
+    });
+  });
+
+  it('clears every invitation involving the given users and notifies each counterpart', async () => {
+    // a -> b (outgoing for a, incoming for b) and c -> a (incoming for a).
+    const outgoing = await createInvitation('a', 'b');
+    const incoming = await createInvitation('c', 'a');
+
+    const expiredIds = [];
+    const listener = ({ invitation }) => expiredIds.push(invitation.id);
+    eventBus.on(INTERNAL_EVENTS.INVITE_EXPIRED, listener);
+
+    try {
+      await clearInvitationsInvolving(['a']);
+    } finally {
+      eventBus.off(INTERNAL_EVENTS.INVITE_EXPIRED, listener);
+    }
+
+    assert.equal(getInvitation(outgoing.id), null);
+    assert.equal(getInvitation(incoming.id), null);
+    assert.deepEqual(expiredIds.sort(), [outgoing.id, incoming.id].sort());
   });
 });

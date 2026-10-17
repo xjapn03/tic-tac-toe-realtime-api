@@ -96,20 +96,44 @@ describe('Lobby invitations over Socket.IO (integration)', function () {
     assert.equal((await error).code, 'USER_OFFLINE');
   });
 
-  it('reports USER_BUSY when the inviter already has a pending invitation', async () => {
+  it('acks the inviter with lobby:invite:sent and allows inviting other targets', async () => {
     const inviter = openClient({ id: 'inv-a', username: 'inviter' });
     const invitee = openClient({ id: 'inv-b', username: 'invitee' });
     const third = openClient({ id: 'inv-c', username: 'third' });
     await Promise.all([inviter.connected, invitee.connected, third.connected]);
+
+    const sentOne = next(inviter.client, EVENTS.SERVER.LOBBY_INVITE_SENT);
+    const receivedOne = next(invitee.client, EVENTS.SERVER.LOBBY_INVITE_RECEIVED);
+    inviter.client.emit(EVENTS.CLIENT.LOBBY_INVITE, { toUserId: 'inv-b' });
+    const sentPayload = await sentOne;
+    const receivedPayload = await receivedOne;
+
+    assert.equal(sentPayload.toUserId, 'inv-b');
+    assert.equal(sentPayload.inviteId, receivedPayload.inviteId);
+
+    // A second invitation to a DIFFERENT target must succeed: an inviter may
+    // hold several outgoing invitations (one per target).
+    const sentTwo = next(inviter.client, EVENTS.SERVER.LOBBY_INVITE_SENT);
+    const receivedTwo = next(third.client, EVENTS.SERVER.LOBBY_INVITE_RECEIVED);
+    inviter.client.emit(EVENTS.CLIENT.LOBBY_INVITE, { toUserId: 'inv-c' });
+
+    assert.equal((await sentTwo).toUserId, 'inv-c');
+    await receivedTwo;
+  });
+
+  it('reports INVITE_DUPLICATE when inviting the same user twice', async () => {
+    const inviter = openClient({ id: 'inv-a', username: 'inviter' });
+    const invitee = openClient({ id: 'inv-b', username: 'invitee' });
+    await Promise.all([inviter.connected, invitee.connected]);
 
     const received = next(invitee.client, EVENTS.SERVER.LOBBY_INVITE_RECEIVED);
     inviter.client.emit(EVENTS.CLIENT.LOBBY_INVITE, { toUserId: 'inv-b' });
     await received;
 
     const error = next(inviter.client, EVENTS.SERVER.ERROR);
-    inviter.client.emit(EVENTS.CLIENT.LOBBY_INVITE, { toUserId: 'inv-c' });
+    inviter.client.emit(EVENTS.CLIENT.LOBBY_INVITE, { toUserId: 'inv-b' });
 
-    assert.equal((await error).code, 'USER_BUSY');
+    assert.equal((await error).code, 'INVITE_DUPLICATE');
   });
 
   it('queues invitations from several inviters for the same invitee', async () => {
@@ -205,6 +229,38 @@ describe('Lobby invitations over Socket.IO (integration)', function () {
     const payload = await declined;
     assert.equal(payload.inviteId, inviteId);
     assert.equal(payload.toUsername, 'invitee');
+  });
+
+  it('answers lobby:invitations:request with incoming and outgoing queues', async () => {
+    const inviter = openClient({ id: 'inv-a', username: 'inviter' });
+    const invitee = openClient({ id: 'inv-b', username: 'invitee' });
+    await Promise.all([inviter.connected, invitee.connected]);
+
+    const received = next(invitee.client, EVENTS.SERVER.LOBBY_INVITE_RECEIVED);
+    inviter.client.emit(EVENTS.CLIENT.LOBBY_INVITE, { toUserId: 'inv-b' });
+    await received;
+
+    // The inviter sees the outgoing invitation; the invitee sees the queue.
+    // Counterpart usernames resolve via the database, which these synthetic ids
+    // are not part of, so they come back as null (structure is what matters).
+    const outgoingSnapshot = next(inviter.client, EVENTS.SERVER.LOBBY_INVITATIONS);
+    inviter.client.emit(EVENTS.CLIENT.LOBBY_INVITATIONS_REQUEST);
+    const outgoingPayload = await outgoingSnapshot;
+
+    assert.equal(outgoingPayload.incoming.length, 0);
+    assert.equal(outgoingPayload.outgoing.length, 1);
+    assert.equal(outgoingPayload.outgoing[0].toUserId, 'inv-b');
+    assert.ok(outgoingPayload.outgoing[0].inviteId);
+    assert.ok(outgoingPayload.outgoing[0].expiresAt > Date.now());
+
+    const incomingSnapshot = next(invitee.client, EVENTS.SERVER.LOBBY_INVITATIONS);
+    invitee.client.emit(EVENTS.CLIENT.LOBBY_INVITATIONS_REQUEST);
+    const incomingPayload = await incomingSnapshot;
+
+    assert.equal(incomingPayload.outgoing.length, 0);
+    assert.equal(incomingPayload.incoming.length, 1);
+    assert.equal(incomingPayload.incoming[0].fromUserId, 'inv-a');
+    assert.ok(incomingPayload.incoming[0].inviteId);
   });
 });
 
