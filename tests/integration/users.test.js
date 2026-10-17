@@ -4,6 +4,7 @@ import app from '../../src/app.js';
 import prisma from '../../src/db/prisma.js';
 import { logger } from '../../src/config/logger.js';
 import { signToken, verifyToken } from '../../src/modules/auth/token.util.js';
+import { BOT_USER_ID, BOT_USERNAME } from '../../src/config/bot.js';
 import { addOnline, clearOnline, listOnline } from '../../src/modules/users/users.service.js';
 
 describe('GET /api/users/online (integration)', () => {
@@ -18,7 +19,7 @@ describe('GET /api/users/online (integration)', () => {
     assert.equal(res.status, 401);
   });
 
-  it('returns the currently online users', async () => {
+  it('returns the currently online users with the CPU first', async () => {
     addOnline({ id: 'u-1', username: 'alice' }, 's1');
 
     const res = await request(app)
@@ -26,7 +27,12 @@ describe('GET /api/users/online (integration)', () => {
       .set('Authorization', `Bearer ${token}`);
 
     assert.equal(res.status, 200);
-    assert.deepEqual(res.body, { users: [{ id: 'u-1', username: 'alice' }] });
+    assert.deepEqual(res.body, {
+      users: [
+        { id: BOT_USER_ID, username: BOT_USERNAME, isBot: true },
+        { id: 'u-1', username: 'alice' },
+      ],
+    });
   });
 });
 
