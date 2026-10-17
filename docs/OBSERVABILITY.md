@@ -96,3 +96,12 @@ driver `k8s-file --log-opt path`) al plain winton JSON y Promtail discute si
   **Azure** (deploy de prod) NO se usa este stack: el monitoring se apunta a la
   version de desarrollo local o al stack de prod local con TLS (ver
   `docs/PACKET-CAPTURE-TUTORIAL.md`).
+- **Volumen de logs compartido: usar `:z` (no `:Z`).** `/tmp/capstone-logs` lo
+  montan **dos** contenedores (`promtail` y `backend-demo`). Con `:Z` (etiqueta
+  SELinux *privada*) el ultimo contenedor que se recrea re-etiqueta el volumen
+  con **su** categoria MCS y el otro pierde el acceso: Promtail muere con
+  `FATAL -- Failed to stat file /var/log/capstone/backend.log: permission
+  denied` y **Loki deja de recibir logs** (los paneles RED quedan en cero).
+  Con `:z` (compartido) la etiqueta es `container_file_t:s0` sin categorias y
+  ambos leen/escriben sin importar quien se recree. Si vuelve a pasar:
+  `docker compose -f docker-compose.monitoring.yml --profile demo up -d --force-recreate promtail backend-demo`.
