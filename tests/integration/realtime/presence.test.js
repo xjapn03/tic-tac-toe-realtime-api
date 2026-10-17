@@ -5,6 +5,7 @@ import app from '../../../src/app.js';
 import { createSocketServer } from '../../../src/realtime/socket.server.js';
 import { signToken } from '../../../src/modules/auth/token.util.js';
 import { EVENTS } from '../../../src/realtime/events.js';
+import { BOT_USER_ID, BOT_USERNAME } from '../../../src/config/bot.js';
 import { clearOnline } from '../../../src/modules/users/users.service.js';
 
 describe('Presence over Socket.IO (integration)', function () {
@@ -70,7 +71,7 @@ describe('Presence over Socket.IO (integration)', function () {
   const nextOnline = (client) =>
     new Promise((resolve) => client.once(EVENTS.SERVER.USERS_ONLINE, resolve));
 
-  it('sends the online list (including the client itself) on connect', async () => {
+  it('sends the online list with the CPU first and the client itself on connect', async () => {
     // Arrange
     const alice = openClient({ id: 'p-alice', username: 'p_alice' });
 
@@ -79,7 +80,10 @@ describe('Presence over Socket.IO (integration)', function () {
     const payload = await alice.online;
 
     // Assert
-    assert.deepEqual(payload.users, [{ id: 'p-alice', username: 'p_alice', status: 'online' }]);
+    assert.deepEqual(payload.users, [
+      { id: BOT_USER_ID, username: BOT_USERNAME, status: 'online', isBot: true },
+      { id: 'p-alice', username: 'p_alice', status: 'online' },
+    ]);
   });
 
   it('broadcasts the updated list to everyone when someone connects', async () => {
@@ -95,7 +99,7 @@ describe('Presence over Socket.IO (integration)', function () {
     const [alicePayload, bobPayload] = await Promise.all([aliceUpdate, bob.online]);
 
     // Assert
-    const expected = ['p-alice', 'p-bob'];
+    const expected = [BOT_USER_ID, 'p-alice', 'p-bob'].sort();
     assert.deepEqual(alicePayload.users.map((u) => u.id).sort(), expected);
     assert.deepEqual(bobPayload.users.map((u) => u.id).sort(), expected);
   });
@@ -117,6 +121,9 @@ describe('Presence over Socket.IO (integration)', function () {
     const payload = await aliceAfterLeave;
 
     // Assert
-    assert.deepEqual(payload.users, [{ id: 'p-alice', username: 'p_alice', status: 'online' }]);
+    assert.deepEqual(payload.users, [
+      { id: BOT_USER_ID, username: BOT_USERNAME, status: 'online', isBot: true },
+      { id: 'p-alice', username: 'p_alice', status: 'online' },
+    ]);
   });
 });

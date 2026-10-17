@@ -16,10 +16,12 @@ import { EVENTS } from '../events.js';
 export const broadcastOnline = async (io, { usersService, gameService } = {}) => {
   const online = await usersService.listOnline();
 
-  const users = online.map((user) => ({
-    ...user,
-    status: gameService?.isUserInGame?.(user.id) ? 'in_game' : 'online',
-  }));
+  // The CPU is always 'online': it never leaves the lobby while playing, so it
+  // must not inherit the 'in_game' status of the human it is facing.
+  const users = online.map((user) => {
+    const inGame = !user.isBot && gameService?.isUserInGame?.(user.id);
+    return { ...user, status: inGame ? 'in_game' : 'online' };
+  });
 
   io.emit(EVENTS.SERVER.USERS_ONLINE, { users });
 };

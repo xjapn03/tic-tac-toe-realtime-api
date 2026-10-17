@@ -157,7 +157,7 @@ describe('PUT /api/users/me (integration)', function () {
       .set('Authorization', `Bearer ${dbUser.token}`)
       .send({ username: newName });
 
-    const [entry] = await listOnline();
+    const entry = (await listOnline()).find((user) => user.id === dbUser.id);
     assert.equal(entry.id, dbUser.id);
     assert.equal(entry.username, newName);
   });

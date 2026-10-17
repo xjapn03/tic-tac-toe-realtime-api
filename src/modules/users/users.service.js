@@ -2,6 +2,7 @@ import prisma from '../../db/prisma.js';
 import { HttpError } from '../../utils/http-error.js';
 import { INTERNAL_EVENTS } from '../../realtime/events.js';
 import { eventBus } from '../../realtime/event-bus.js';
+import { BOT_USER_ID, BOT_USERNAME, isBotId } from '../../config/bot.js';
 
 /**
  * In-memory presence registry.
@@ -51,17 +52,24 @@ export const removeOnline = (socketId) => {
 
 /**
  * Gets a list of currently online users.
- * @returns {Promise<Array<{id: string, username: string}>>}
+ *
+ * The CPU is always listed first with `isBot: true`, so lobbies can render it
+ * as the first available opponent. It is a virtual entry (never part of the
+ * socket registry), so it can be recognised by id alone.
+ * @returns {Promise<Array<{id: string, username: string, isBot?: boolean}>>}
  */
-export const listOnline = async () =>
-  Array.from(onlineUsers.values(), ({ id, username }) => ({ id, username }));
+export const listOnline = async () => [
+  { id: BOT_USER_ID, username: BOT_USERNAME, isBot: true },
+  ...Array.from(onlineUsers.values(), ({ id, username }) => ({ id, username })),
+];
 
 /**
- * Tells whether a user has at least one active socket.
+ * Tells whether a user has at least one active socket. The CPU counts as
+ * online for its whole lifetime, even though it holds no socket.
  * @param {string} userId - The database user id.
  * @returns {boolean} True when the user is online.
  */
-export const isOnline = (userId) => onlineUsers.has(userId);
+export const isOnline = (userId) => isBotId(userId) || onlineUsers.has(userId);
 
 /**
  * Refreshes a connected user's username in place (after a profile rename) so
