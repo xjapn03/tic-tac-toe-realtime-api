@@ -1,0 +1,36 @@
+# Promtail: envia los logs del backend (k8s-file en el host) a Loki.
+# El formato de linea que escribe podman es CRI-like:
+#   "<ts> stdout F <payload>"
+# y el payload de winston es JSON {"level","message","timestamp"}.
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/promtail-positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: capstone-backend
+    static_configs:
+      - targets:
+          - localhost
+        labels:
+          service: backend
+          __path__: /var/log/capstone/backend.log
+    pipeline_stages:
+      # 1) Soltar el prefijo CRI "<ts> <stream> <flag> "
+      - regex:
+          expression: '^(?P<cri_ts>\S+) (?P<cri_stream>stdout|stderr) (?P<cri_flag>F|P) (?P<payload>.*)$'
+      # 2) Dejar solo el payload como linea final
+      - output:
+          source: payload
+      # 3) Payload wintson es JSON: extraer level como label
+      - json:
+          expressions:
+            level: level
+            message: message
+      - labels:
+          level:
