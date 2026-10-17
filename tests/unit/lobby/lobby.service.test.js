@@ -2,7 +2,9 @@ import assert from 'assert';
 import {
   createInvitation,
   getInvitation,
-  findPendingFor,
+  hasOutgoingInvitation,
+  listIncomingInvitations,
+  headIncomingInvitation,
   acceptInvitation,
   declineInvitation,
   expireInvitation,
@@ -25,12 +27,59 @@ describe('lobby.service invitations', () => {
     assert.deepEqual(getInvitation(invitation.id), invitation);
   });
 
-  it('finds a pending invitation for both participants', async () => {
+  it('reports an outgoing invitation for the inviter only', async () => {
     const invitation = await createInvitation('a', 'b');
 
-    assert.deepEqual(findPendingFor('a'), invitation);
-    assert.deepEqual(findPendingFor('b'), invitation);
-    assert.equal(findPendingFor('c'), null);
+    assert.equal(hasOutgoingInvitation('a'), true);
+    assert.equal(hasOutgoingInvitation('b'), false);
+    assert.equal(hasOutgoingInvitation('c'), false);
+    assert.equal(getInvitation(invitation.id).toUserId, 'b');
+  });
+
+  it('queues several invitations for the same invitee, oldest first', async () => {
+    const first = await createInvitation('a', 'b');
+    const second = await createInvitation('c', 'b');
+
+    assert.deepEqual(
+      listIncomingInvitations('b').map((invitation) => invitation.id),
+      [first.id, second.id]
+    );
+    assert.equal(headIncomingInvitation('b').id, first.id);
+    assert.equal(headIncomingInvitation('a'), null);
+  });
+
+  it('rejects accepting a queued invitation that is not the head', async () => {
+    await createInvitation('a', 'b');
+    const second = await createInvitation('c', 'b');
+
+    await assert.rejects(() => acceptInvitation(second.id, 'b'), {
+      code: ERROR_CODES.INVITE_NOT_HEAD,
+    });
+    assert.ok(getInvitation(second.id));
+  });
+
+  it('rejects declining a queued invitation that is not the head', async () => {
+    await createInvitation('a', 'b');
+    const second = await createInvitation('c', 'b');
+
+    await assert.rejects(() => declineInvitation(second.id, 'b'), {
+      code: ERROR_CODES.INVITE_NOT_HEAD,
+    });
+    assert.ok(getInvitation(second.id));
+  });
+
+  it('expires the rest of the queue once the invitee accepts the head', async () => {
+    const first = await createInvitation('a', 'b');
+    const queued = await createInvitation('c', 'b');
+
+    const expired = new Promise((resolve) =>
+      eventBus.once(INTERNAL_EVENTS.INVITE_EXPIRED, resolve)
+    );
+
+    await acceptInvitation(first.id, 'b');
+
+    assert.equal(getInvitation(queued.id), null);
+    assert.equal((await expired).invitation.id, queued.id);
   });
 
   it('accepts an invitation as the invitee and returns the match', async () => {

@@ -14,9 +14,9 @@ If the token is missing or invalid, the server rejects the connection with a `co
 
 | Event Name | Payload | Description |
 |---|---|---|
-| `lobby:invite` | `{ toUserId: string }` | Sends a game invitation to a specific online user. |
-| `lobby:invite:accept` | `{ inviteId: string }` | Accepts a pending invitation. |
-| `lobby:invite:decline`| `{ inviteId: string }` | Declines a pending invitation. |
+| `lobby:invite` | `{ toUserId: string }` | Sends a game invitation to a specific online user. An inviter holds a single outgoing invitation at a time; several inviters may queue for the same target. |
+| `lobby:invite:accept` | `{ inviteId: string }` | Accepts the **head** (oldest) pending invitation. Any other invitation in the invitee's queue is expired. |
+| `lobby:invite:decline`| `{ inviteId: string }` | Declines the **head** (oldest) pending invitation; the next one in the queue becomes actionable. |
 | `game:move` | `{ gameId: string, position: number }` | Plays a mark (X or O) at the specified board position (0-8). |
 | `game:leave` | `{ gameId: string }` | Abandons an ongoing game (forfeit). |
 | `game:rejoin` | `{ gameId: string }` | Requests to rejoin an ongoing game. The server responds only to the requesting socket with `game:state` (if active) or `game:over` (if finished). If not found or not a player: `error:event` with code `GAME_NOT_FOUND` or `NOT_A_PLAYER`. |
@@ -42,10 +42,11 @@ The `error:event` uses the following error codes:
 * `USER_IN_GAME`
 * `INVITE_NOT_FOUND`
 * `INVITE_EXPIRED`
+* `INVITE_NOT_HEAD`
 * `GAME_NOT_FOUND`
 * `NOT_A_PLAYER`
 * `NOT_YOUR_TURN`
 * `INVALID_MOVE`
 * `GAME_FINISHED`
 
-`USER_BUSY` means the target (or inviter) already has a pending invitation. `USER_IN_GAME` means the target (or inviter) is currently playing an active game.
+`USER_BUSY` means the inviter already has an outgoing invitation in flight (invite once) or is otherwise unavailable. `USER_IN_GAME` means the target (or inviter) is currently playing an active game. `INVITE_NOT_HEAD` means the invitee tried to act on a queued invitation while an older one is still pending; they must accept or decline the head first.

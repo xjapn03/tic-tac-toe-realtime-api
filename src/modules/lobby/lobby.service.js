@@ -7,6 +7,7 @@ import { ERROR_CODES, INTERNAL_EVENTS } from '../../realtime/events.js';
  * @property {string} id
  * @property {string} fromUserId
  * @property {string} toUserId
+ * @property {number} createdAt
  * @property {number} expiresAt
  */
 
@@ -93,6 +94,7 @@ export const createInvitation = async (fromUserId, toUserId, options = {}) => {
     id: randomUUID(),
     fromUserId,
     toUserId,
+    createdAt: Date.now(),
     expiresAt: Date.now() + ttlMs,
   };
 
@@ -116,23 +118,70 @@ export const createInvitation = async (fromUserId, toUserId, options = {}) => {
 export const getInvitation = (invitationId) => invitations.get(invitationId) ?? null;
 
 /**
- * Finds a pending invitation where the user is either the inviter or invitee.
- * Used to enforce the single-invitation (USER_BUSY) rule.
- * @param {string} userId - The user id.
- * @returns {Invitation|null} The pending invitation, or null if none.
+ * Lists every pending invitation an invitation-order comparator applies to,
+ * sorted oldest first so the queue has a stable head.
+ * @param {(invitation: Invitation) => boolean} predicate - Match function.
+ * @returns {Array<Invitation>} The matching invitations, oldest first.
  */
-export const findPendingFor = (userId) =>
-  Array.from(invitations.values()).find(
-    (invitation) => invitation.fromUserId === userId || invitation.toUserId === userId
-  ) ?? null;
+const pendingSorted = (predicate) =>
+  Array.from(invitations.values())
+    .filter(predicate)
+    .sort((a, b) => a.createdAt - b.createdAt);
 
 /**
- * Validates that an invitation exists, has not expired and belongs to the
- * invitee. Shared by accept and decline.
+ * Tells whether the user already has an invitation in flight as the inviter.
+ * Enforces the "invite only once" rule: an inviter holds a single outgoing
+ * invitation until it is accepted, declined, or expires.
+ * @param {string} userId - The inviter id.
+ * @returns {boolean} True when the user has a pending outgoing invitation.
+ */
+export const hasOutgoingInvitation = (userId) =>
+  Array.from(invitations.values()).some((invitation) => invitation.fromUserId === userId);
+
+/**
+ * Lists the pending invitations addressed to a user, oldest first (the queue
+ * that the invitee works through one at a time).
+ * @param {string} userId - The invitee id.
+ * @returns {Array<Invitation>} The queued invitations.
+ */
+export const listIncomingInvitations = (userId) =>
+  pendingSorted((invitation) => invitation.toUserId === userId);
+
+/**
+ * Gets the invitation at the head of a user's queue (the only one that can be
+ * accepted or declined at a given time).
+ * @param {string} userId - The invitee id.
+ * @returns {Invitation|null} The oldest pending invitation, or null if none.
+ */
+export const headIncomingInvitation = (userId) => listIncomingInvitations(userId)[0] ?? null;
+
+/**
+ * Expires every pending invitation involving any of the given users. Used when
+ * a match starts: it drains the invitee's queue and any invitation still in
+ * flight for the new opponent, notifying each counterpart via INVITE_EXPIRED.
+ * @param {Array<string>} userIds - The users to clear invitations for.
+ * @returns {Promise<void>}
+ */
+const expireInvitationsInvolving = async (userIds) => {
+  const involved = new Set(userIds);
+  const toExpire = Array.from(invitations.values()).filter(
+    (invitation) => involved.has(invitation.fromUserId) || involved.has(invitation.toUserId)
+  );
+
+  for (const invitation of toExpire) {
+    await expireInvitation(invitation.id);
+  }
+};
+
+/**
+ * Validates that an invitation exists, has not expired, belongs to the invitee
+ * and sits at the head of their queue. Only the oldest pending invitation can be
+ * acted on, so a user with a queue must handle one at a time.
+ * Shared by accept and decline.
  * @param {string} invitationId - The invitation id.
  * @param {string} userId - The user performing the action.
  * @returns {Invitation} The valid invitation.
- * @throws {LobbyError} INVITE_NOT_FOUND or INVITE_EXPIRED.
+ * @throws {LobbyError} INVITE_NOT_FOUND, INVITE_EXPIRED or INVITE_NOT_HEAD.
  */
 const requirePendingInvitationFor = (invitationId, userId) => {
   const invitation = invitations.get(invitationId);
@@ -152,6 +201,13 @@ const requirePendingInvitationFor = (invitationId, userId) => {
     throw new LobbyError(ERROR_CODES.INVITE_NOT_FOUND, 'Invitation not found');
   }
 
+  if (headIncomingInvitation(userId)?.id !== invitation.id) {
+    throw new LobbyError(
+      ERROR_CODES.INVITE_NOT_HEAD,
+      'Another invitation is ahead in the queue'
+    );
+  }
+
   return invitation;
 };
 
@@ -169,6 +225,10 @@ export const acceptInvitation = async (invitationId, userId) => {
 
   clearTimer(invitationId);
   invitations.delete(invitationId);
+
+  // Accepting ends both players' invitation phase: drop every remaining
+  // invitation to the invitee (queue) and any still in flight for the inviter.
+  await expireInvitationsInvolving([invitation.fromUserId, invitation.toUserId]);
 
   const match = {
     invitationId,
