@@ -10,11 +10,19 @@ If the token is missing or invalid, the server rejects the connection with a `co
 - `playerX`, `playerO`, `currentTurn`, and `winner` always refer to **usernames** (which are unique in the system).
 - `toUserId` (in invitations) and the IDs provided in the `users:online` event refer to **database user IDs** (UUIDs).
 
+## CPU Opponent
+The server exposes a CPU ("CPU") as a first-class opponent so a player can start a game alone.
+- The CPU is a real `User` row flagged with `isBot = true`; it has a fixed, well-known id.
+- It is **always** listed **first** in `users:online`, with `status: 'online'` and `isBot: true`, regardless of any game in progress.
+- Inviting the CPU (`lobby:invite` with `toUserId` = the CPU id) **skips the invitation handshake**: the game starts immediately with the human as `playerX` (X moves first) and the CPU as `playerO`. No `lobby:invite:received`/`accept` round-trip happens.
+- The CPU plays automatically after each human move, after a short delay (`BOT_MOVE_DELAY_MS`).
+- Games involving the CPU are **excluded from the scoreboard**.
+
 ## Client to Server (Emitted by Client)
 
 | Event Name | Payload | Description |
 |---|---|---|
-| `lobby:invite` | `{ toUserId: string }` | Sends a game invitation to a specific online user. An inviter holds a single outgoing invitation at a time; several inviters may queue for the same target. |
+| `lobby:invite` | `{ toUserId: string }` | Sends a game invitation to a specific online user. An inviter holds a single outgoing invitation at a time; several inviters may queue for the same target. Inviting the **CPU** starts a game immediately (see *CPU Opponent*). |
 | `lobby:invite:accept` | `{ inviteId: string }` | Accepts the **head** (oldest) pending invitation. Any other invitation in the invitee's queue is expired. |
 | `lobby:invite:decline`| `{ inviteId: string }` | Declines the **head** (oldest) pending invitation; the next one in the queue becomes actionable. |
 | `game:move` | `{ gameId: string, position: number }` | Plays a mark (X or O) at the specified board position (0-8). |
@@ -25,7 +33,7 @@ If the token is missing or invalid, the server rejects the connection with a `co
 
 | Event Name | Payload | Description |
 |---|---|---|
-| `users:online` | `{ users: Array<{id: string, username: string, status: 'online'\|'in_game'}> }` | Broadcasts the updated list of online users. **Rule:** Includes all connected users, INCLUDING the client itself; the client is responsible for filtering. Emitted to all when someone connects/disconnects, when a game starts/ends (status flip), and to the newly connected socket. |
+| `users:online` | `{ users: Array<{id: string, username: string, status: 'online'\|'in_game', isBot?: boolean}> }` | Broadcasts the updated list of online users. **Rule:** Includes all connected users, INCLUDING the client itself; the client is responsible for filtering. The CPU is always listed first with `isBot: true` and `status: 'online'`. Emitted to all when someone connects/disconnects, when a game starts/ends (status flip), and to the newly connected socket. |
 | `lobby:invite:received` | `{ inviteId: string, fromUsername: string }` | Notifies a user they received an invitation. |
 | `lobby:invite:declined` | `{ inviteId: string, toUsername: string }` | Notifies the inviter that their invitation was declined. |
 | `lobby:invite:expired` | `{ inviteId: string }` | Notifies both the inviter and invitee that a pending invitation has expired. |

@@ -85,7 +85,7 @@ export const ERROR_CODES = Object.freeze({
 
 /**
  * @typedef {object} UsersOnlinePayload
- * @property {Array<{id: string, username: string, status: 'online'|'in_game'}>} users - List of currently online users with their presence status.
+ * @property {Array<{id: string, username: string, status: 'online'|'in_game', isBot?: boolean}>} users - List of currently online users with their presence status. The CPU is always first with `isBot: true`.
  */
 
 /**
