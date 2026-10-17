@@ -197,11 +197,22 @@ Para demostrar los conocimientos de la materia, puedes usar Wireshark sobre tu i
 2. Restaura TLS (`https://localhost`). Repite la captura usando el filtro `tls` y verifica que el payload ahora es incomprensible (Application Data encriptada).
 3. Inspecciona el 3-way handshake de TCP (`tcp.flags.syn == 1`) antes de cualquier conexión WebSocket.
 
+**Tutorial guiado de captura + descifrado TLS (SSLKEYLOGFILE):** ver
+[`docs/PACKET-CAPTURE-TUTORIAL.md`](docs/PACKET-CAPTURE-TUTORIAL.md), y la demo
+self-contained `scripts/tls-capture-demo.sh` que genera el pcap con el
+3-way handshake de TCP, `Client/Server Hello` de TLS 1.3 y el HTTP descifrado.
+
 ---
 
 ## Cómo Levantar el Proyecto
 
 ### Local (Desarrollo sin Docker)
+
+> **Observabilidad opcional:** además del backend y el DSL puedes levantar el
+> stack de monitoreo (Prometheus + Loki + Grafana, dashboards RED de los logs
+> del backend) con `docker compose -f docker-compose.monitoring.yml up -d`
+> (opción `--profile demo` incluye el backend containerizado con logs y
+> SSLKEYLOGFILE en `/tmp/capstone-logs`). Ver [`docs/OBSERVABILITY.md`](docs/OBSERVABILITY.md).
 1. Instala dependencias: `npm install`
 2. Copia y edita `.env`: `cp .env.example .env`
 3. Levanta una base de datos Postgres (o usa el docker-compose parcial).
@@ -281,6 +292,10 @@ completa hasta `game:over`, e imprime el scoreboard:
     # Backend levantado en otra terminal (npm run dev)
     node scripts/socket-smoke.mjs
     # BASE_URL=http://localhost:3000 node scripts/socket-smoke.mjs
+
+El script [`scripts/tls-capture-demo.sh`](scripts/tls-capture-demo.sh) complementa lo
+anterior con la demo de captura y descifrado TLS 1.3 (ver
+[`docs/PACKET-CAPTURE-TUTORIAL.md`](docs/PACKET-CAPTURE-TUTORIAL.md)).
 
 Salida esperada (resumida):
 
