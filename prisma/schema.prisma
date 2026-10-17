@@ -31,9 +31,9 @@ model Game {
   endedAt   DateTime?
 
   // Relations
-  playerX User  @relation("PlayerX", fields: [playerXId], references: [id])
-  playerO User  @relation("PlayerO", fields: [playerOId], references: [id])
-  winner  User? @relation("GameWinner", fields: [winnerId], references: [id])
+  playerX User  @relation("PlayerX", fields: [playerXId], references: [id], onDelete: Cascade)
+  playerO User  @relation("PlayerO", fields: [playerOId], references: [id], onDelete: Cascade)
+  winner  User? @relation("GameWinner", fields: [winnerId], references: [id], onDelete: Cascade)
 
   // Indexes for ranking and fast lookups
   @@index([winnerId])

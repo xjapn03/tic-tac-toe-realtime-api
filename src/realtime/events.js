@@ -33,6 +33,7 @@ export const INTERNAL_EVENTS = Object.freeze({
   LOBBY_MATCH: 'internal:lobby:match',
   GAME_STARTED: 'internal:game:started',
   GAME_ENDED: 'internal:game:ended',
+  USER_RENAMED: 'internal:user:renamed',
 });
 
 /**

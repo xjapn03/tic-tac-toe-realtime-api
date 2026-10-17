@@ -22,7 +22,7 @@ export const PASSWORD_MAX_LENGTH = 72;
  * @param {unknown} username - The raw username value from the request body.
  * @returns {string|null} Error message, or null when the username is acceptable.
  */
-const validateUsername = (username) => {
+export const validateUsername = (username) => {
   if (typeof username !== 'string' || username.trim().length === 0) {
     return 'Username is required';
   }

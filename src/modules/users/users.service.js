@@ -1,3 +1,8 @@
+import prisma from '../../db/prisma.js';
+import { HttpError } from '../../utils/http-error.js';
+import { INTERNAL_EVENTS } from '../../realtime/events.js';
+import { eventBus } from '../../realtime/event-bus.js';
+
 /**
  * In-memory presence registry.
  *
@@ -59,9 +64,72 @@ export const listOnline = async () =>
 export const isOnline = (userId) => onlineUsers.has(userId);
 
 /**
+ * Refreshes a connected user's username in place (after a profile rename) so
+ * the presence list reports the new name without forcing a reconnect cycle.
+ * @param {string} userId - The database user id.
+ * @param {string} username - The new username.
+ * @returns {void}
+ */
+export const updateOnlineUsername = (userId, username) => {
+  const entry = onlineUsers.get(userId);
+
+  if (entry) {
+    entry.username = username;
+  }
+};
+
+/**
  * Clears the registry. Only intended for tests.
  * @returns {void}
  */
 export const clearOnline = () => {
   onlineUsers.clear();
+};
+
+/**
+ * Updates a user's username in the database and mirrors it on the in-memory
+ * presence registry (via the internal USER_RENAMED event, handled by the
+ * realtime layer, which also re-broadcasts the online list).
+ * @param {string} userId - The database user id.
+ * @param {string} username - The new username (validated by the caller).
+ * @returns {Promise<{id: string, username: string}>} The updated public user.
+ */
+export const updateUsername = async (userId, username) => {
+  let user;
+  try {
+    user = await prisma.user.update({
+      where: { id: userId },
+      data: { username },
+      select: { id: true, username: true },
+    });
+  } catch (error) {
+    // P2002 = unique constraint violation (username already taken).
+    if (error.code === 'P2002') {
+      throw new HttpError(409, 'Username already taken');
+    }
+    // P2025 = record not found.
+    if (error.code === 'P2025') {
+      throw new HttpError(404, 'User not found');
+    }
+    throw error;
+  }
+
+  // Keep the in-memory presence registry in sync; the realtime layer listens
+  // for the same event to re-broadcast the online list with the new name.
+  updateOnlineUsername(user.id, user.username);
+
+  eventBus.emit(INTERNAL_EVENTS.USER_RENAMED, { user });
+
+  return user;
+};
+
+/**
+ * Deletes the user's account. Games referencing the user are removed by the
+ * database cascade (playerX/playerO/winner), which also cleans the derived
+ * scoreboard automatically.
+ * @param {string} userId - The database user id.
+ * @returns {Promise<void>}
+ */
+export const deleteAccount = async (userId) => {
+  await prisma.user.delete({ where: { id: userId } });
 };

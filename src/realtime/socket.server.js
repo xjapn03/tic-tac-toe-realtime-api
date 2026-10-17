@@ -64,6 +64,13 @@ const ensureInternalListeners = () => {
       broadcastOnline(currentIo, { usersService, gameService });
     }
   };
+  // A profile rename must refresh the presence registry (otherwise the old
+  // name would persist until socket death) and re-broadcast the online list.
+  eventBus.on(INTERNAL_EVENTS.USER_RENAMED, ({ user }) => {
+    usersService.updateOnlineUsername(user.id, user.username);
+    broadcastPresence();
+  });
+
   eventBus.on(INTERNAL_EVENTS.GAME_STARTED, broadcastPresence);
   eventBus.on(INTERNAL_EVENTS.GAME_ENDED, ({ game, notifyPlayers } = {}) => {
     broadcastPresence();
