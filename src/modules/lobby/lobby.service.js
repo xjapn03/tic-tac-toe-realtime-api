@@ -46,6 +46,40 @@ const invitations = new Map();
 const timers = new Map();
 
 /**
+ * Recently expired invitation ids ("tombstones"). The auto-expiry timer deletes
+ * the invitation, but a client that was slow to click "Accept" must learn that
+ * the invitation EXPIRED rather than "not found", so the id is remembered for a
+ * short grace window after expiry.
+ * @type {Map<string, NodeJS.Timeout>}
+ */
+const recentlyExpired = new Map();
+
+/**
+ * How long an expired invitation id is remembered for tombstone purposes.
+ * @type {number}
+ */
+const TOMBSTONE_TTL_MS = 60_000;
+
+/**
+ * Remembers an invitation id as expired so late accept/decline attempts can be
+ * told apart from unknown ids.
+ * @param {string} invitationId - The expired invitation id.
+ * @returns {void}
+ */
+const tombstone = (invitationId) => {
+  const existing = recentlyExpired.get(invitationId);
+
+  if (existing) {
+    clearTimeout(existing);
+  }
+
+  const timer = setTimeout(() => recentlyExpired.delete(invitationId), TOMBSTONE_TTL_MS);
+  // Do not keep the event loop alive just for a tombstone.
+  timer.unref?.();
+  recentlyExpired.set(invitationId, timer);
+};
+
+/**
  * Clears a scheduled expiry timer, if any.
  * @param {string} invitationId - The invitation id.
  * @returns {void}
@@ -74,6 +108,7 @@ export const expireInvitation = async (invitationId) => {
 
   clearTimer(invitationId);
   invitations.delete(invitationId);
+  tombstone(invitationId);
   eventBus.emit(INTERNAL_EVENTS.INVITE_EXPIRED, { invitation });
 
   return invitation;
@@ -81,12 +116,23 @@ export const expireInvitation = async (invitationId) => {
 
 /**
  * Creates an invitation from one user to another and schedules its expiry.
+ * An inviter may hold several outgoing invitations (one per target); inviting
+ * the same target twice while the first invitation is still pending fails with
+ * INVITE_DUPLICATE so clients can just disable the button.
  * @param {string} fromUserId - The inviter id.
  * @param {string} toUserId - The invitee id.
  * @param {{ttlMs?: number}} [options] - Optional TTL override (mostly for tests).
  * @returns {Promise<Invitation>} The created invitation.
+ * @throws {LobbyError} INVITE_DUPLICATE when the target is already invited.
  */
 export const createInvitation = async (fromUserId, toUserId, options = {}) => {
+  if (hasOutgoingInvitationTo(fromUserId, toUserId)) {
+    throw new LobbyError(
+      ERROR_CODES.INVITE_DUPLICATE,
+      'You already have a pending invitation to this user'
+    );
+  }
+
   const ttlMs = options.ttlMs ?? DEFAULT_TTL_MS;
 
   /** @type {Invitation} */
@@ -129,14 +175,26 @@ const pendingSorted = (predicate) =>
     .sort((a, b) => a.createdAt - b.createdAt);
 
 /**
- * Tells whether the user already has an invitation in flight as the inviter.
- * Enforces the "invite only once" rule: an inviter holds a single outgoing
- * invitation until it is accepted, declined, or expires.
- * @param {string} userId - The inviter id.
- * @returns {boolean} True when the user has a pending outgoing invitation.
+ * Tells whether the user already has a pending invitation in flight TO a
+ * specific target. Enforces the "one invitation per pair" rule: the same
+ * inviter may queue invitations for several different targets, but never
+ * duplicates one for the same target.
+ * @param {string} fromUserId - The inviter id.
+ * @param {string} toUserId - The invitee id.
+ * @returns {boolean} True when a pending fromUserId -> toUserId invitation exists.
  */
-export const hasOutgoingInvitation = (userId) =>
-  Array.from(invitations.values()).some((invitation) => invitation.fromUserId === userId);
+export const hasOutgoingInvitationTo = (fromUserId, toUserId) =>
+  Array.from(invitations.values()).some(
+    (invitation) => invitation.fromUserId === fromUserId && invitation.toUserId === toUserId
+  );
+
+/**
+ * Lists the pending invitations sent by a user, oldest first.
+ * @param {string} userId - The inviter id.
+ * @returns {Array<Invitation>} The outgoing invitations.
+ */
+export const listOutgoingInvitations = (userId) =>
+  pendingSorted((invitation) => invitation.fromUserId === userId);
 
 /**
  * Lists the pending invitations addressed to a user, oldest first (the queue
@@ -158,11 +216,12 @@ export const headIncomingInvitation = (userId) => listIncomingInvitations(userId
 /**
  * Expires every pending invitation involving any of the given users. Used when
  * a match starts: it drains the invitee's queue and any invitation still in
- * flight for the new opponent, notifying each counterpart via INVITE_EXPIRED.
+ * flight for the new opponent (outgoing included), notifying each counterpart
+ * via INVITE_EXPIRED so their clients can unblock the "already invited" state.
  * @param {Array<string>} userIds - The users to clear invitations for.
  * @returns {Promise<void>}
  */
-const expireInvitationsInvolving = async (userIds) => {
+export const clearInvitationsInvolving = async (userIds) => {
   const involved = new Set(userIds);
   const toExpire = Array.from(invitations.values()).filter(
     (invitation) => involved.has(invitation.fromUserId) || involved.has(invitation.toUserId)
@@ -187,12 +246,20 @@ const requirePendingInvitationFor = (invitationId, userId) => {
   const invitation = invitations.get(invitationId);
 
   if (!invitation) {
+    // Distinguish "expired a moment ago" from "never existed": a client that
+    // was slow to act on an expired invitation gets the precise INVITE_EXPIRED
+    // code (and its user-facing "ya se venció" message) instead of NOT_FOUND.
+    if (recentlyExpired.has(invitationId)) {
+      throw new LobbyError(ERROR_CODES.INVITE_EXPIRED, 'Invitation expired');
+    }
+
     throw new LobbyError(ERROR_CODES.INVITE_NOT_FOUND, 'Invitation not found');
   }
 
   if (Date.now() >= invitation.expiresAt) {
     clearTimer(invitationId);
     invitations.delete(invitationId);
+    tombstone(invitationId);
     throw new LobbyError(ERROR_CODES.INVITE_EXPIRED, 'Invitation expired');
   }
 
@@ -228,7 +295,7 @@ export const acceptInvitation = async (invitationId, userId) => {
 
   // Accepting ends both players' invitation phase: drop every remaining
   // invitation to the invitee (queue) and any still in flight for the inviter.
-  await expireInvitationsInvolving([invitation.fromUserId, invitation.toUserId]);
+  await clearInvitationsInvolving([invitation.fromUserId, invitation.toUserId]);
 
   const match = {
     invitationId,
@@ -264,6 +331,10 @@ export const declineInvitation = async (invitationId, userId) => {
 export const clearInvitations = () => {
   for (const invitationId of timers.keys()) {
     clearTimer(invitationId);
+  }
+  for (const [invitationId, timer] of recentlyExpired) {
+    clearTimeout(timer);
+    recentlyExpired.delete(invitationId);
   }
   invitations.clear();
 };
