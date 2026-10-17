@@ -1,5 +1,6 @@
 import { EVENTS, INTERNAL_EVENTS } from '../events.js';
 import { userRoom } from '../rooms.js';
+import { logger } from '../../config/logger.js';
 import { BOT_USER_ID, isBotId } from '../../config/bot.js';
 
 /**
@@ -40,12 +41,10 @@ export const registerLobbyHandlers = (io, socket, deps) => {
           return emitError(socket, { code: 'USER_IN_GAME', message: 'You are in a game' });
         }
 
-        if (lobbyService.hasOutgoingInvitation(userId)) {
-          return emitError(socket, {
-            code: 'USER_BUSY',
-            message: 'You already have a pending invitation',
-          });
-        }
+        // Playing the CPU cancels the player's outstanding invitations: the
+        // invitation phase ends the moment a game starts, so counterparties
+        // are notified via lobby:invite:expired and their buttons unblock.
+        await lobbyService.clearInvitationsInvolving([userId]);
 
         eventBus.emit(INTERNAL_EVENTS.LOBBY_MATCH, {
           playerXId: userId,
@@ -72,20 +71,66 @@ export const registerLobbyHandlers = (io, socket, deps) => {
         });
       }
 
-      // An inviter holds a single outgoing invitation at a time, but several
-      // inviters may queue up for the same target (handled one at a time by
-      // the invitee, oldest first).
-      if (lobbyService.hasOutgoingInvitation(userId)) {
-        return emitError(socket, { code: 'USER_BUSY', message: 'You already have a pending invitation' });
-      }
-
+      // An inviter may hold several outgoing invitations (one per target);
+      // inviting the same target twice fails with INVITE_DUPLICATE (thrown by
+      // the service), which the client maps to the disabled "Ya invitado"
+      // button state. Several inviters may also queue for the same target.
       const invitation = await lobbyService.createInvitation(userId, toUserId, {
         ttlMs: inviteTtlMs,
+      });
+
+      // Ack the invitation to the inviter (all their sockets) so every tab
+      // flips the target's button to "Ya invitado" without a resync.
+      io.to(userRoom(userId)).emit(EVENTS.SERVER.LOBBY_INVITE_SENT, {
+        inviteId: invitation.id,
+        toUserId,
       });
 
       io.to(userRoom(toUserId)).emit(EVENTS.SERVER.LOBBY_INVITE_RECEIVED, {
         inviteId: invitation.id,
         fromUsername: username,
+      });
+    } catch (error) {
+      emitError(socket, error);
+    }
+  });
+
+  socket.on(EVENTS.CLIENT.LOBBY_INVITATIONS_REQUEST, async () => {
+    try {
+      const incoming = lobbyService.listIncomingInvitations(userId);
+      const outgoing = lobbyService.listOutgoingInvitations(userId);
+      const counterpartIds = [
+        ...incoming.map((invitation) => invitation.fromUserId),
+        ...outgoing.map((invitation) => invitation.toUserId),
+      ];
+
+      // The invitation store only keeps ids; resolve counterpart usernames so
+      // the client can render names directly from the snapshot. This is
+      // best-effort enrichment: the snapshot is served from the in-memory
+      // store, so a database hiccup must not break it (usernames become null).
+      let users = [];
+
+      try {
+        users = await usersService.getUsersByIds(counterpartIds);
+      } catch (error) {
+        logger.warn(`Could not resolve invitation usernames: ${error.message}`);
+      }
+
+      const usernameById = new Map(users.map((user) => [user.id, user.username]));
+
+      socket.emit(EVENTS.SERVER.LOBBY_INVITATIONS, {
+        incoming: incoming.map((invitation) => ({
+          inviteId: invitation.id,
+          fromUserId: invitation.fromUserId,
+          fromUsername: usernameById.get(invitation.fromUserId) ?? null,
+          expiresAt: invitation.expiresAt,
+        })),
+        outgoing: outgoing.map((invitation) => ({
+          inviteId: invitation.id,
+          toUserId: invitation.toUserId,
+          toUsername: usernameById.get(invitation.toUserId) ?? null,
+          expiresAt: invitation.expiresAt,
+        })),
       });
     } catch (error) {
       emitError(socket, error);
