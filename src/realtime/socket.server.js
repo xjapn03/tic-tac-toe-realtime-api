@@ -2,7 +2,7 @@ import { Server } from 'socket.io';
 import { config } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { socketAuthMiddleware } from './socket.auth.middleware.js';
-import { registerPresenceHandlers } from './handlers/presence.handlers.js';
+import { registerPresenceHandlers, broadcastOnline } from './handlers/presence.handlers.js';
 import { registerLobbyHandlers } from './handlers/lobby.handlers.js';
 import { registerGameHandlers, startGameForMatch } from './handlers/game.handlers.js';
 import { eventBus } from './event-bus.js';
@@ -55,6 +55,16 @@ const ensureInternalListeners = () => {
         logger.error(`Failed to start game for match ${match.invitationId}: ${error.message}`)
       );
   });
+
+  // Game lifecycle changes must flip each player's presence status ('online'
+  // <-> 'in_game') on the shared users:online broadcast.
+  const onGameLifecycle = () => {
+    if (currentIo) {
+      broadcastOnline(currentIo, { usersService, gameService });
+    }
+  };
+  eventBus.on(INTERNAL_EVENTS.GAME_STARTED, onGameLifecycle);
+  eventBus.on(INTERNAL_EVENTS.GAME_ENDED, onGameLifecycle);
 };
 
 /**

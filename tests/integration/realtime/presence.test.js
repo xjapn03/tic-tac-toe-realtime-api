@@ -79,7 +79,7 @@ describe('Presence over Socket.IO (integration)', function () {
     const payload = await alice.online;
 
     // Assert
-    assert.deepEqual(payload.users, [{ id: 'p-alice', username: 'p_alice' }]);
+    assert.deepEqual(payload.users, [{ id: 'p-alice', username: 'p_alice', status: 'online' }]);
   });
 
   it('broadcasts the updated list to everyone when someone connects', async () => {
@@ -117,6 +117,6 @@ describe('Presence over Socket.IO (integration)', function () {
     const payload = await aliceAfterLeave;
 
     // Assert
-    assert.deepEqual(payload.users, [{ id: 'p-alice', username: 'p_alice' }]);
+    assert.deepEqual(payload.users, [{ id: 'p-alice', username: 'p_alice', status: 'online' }]);
   });
 });

@@ -1,5 +1,6 @@
 import prisma from '../../db/prisma.js';
-import { ERROR_CODES } from '../../realtime/events.js';
+import { ERROR_CODES, INTERNAL_EVENTS } from '../../realtime/events.js';
+import { eventBus } from '../../realtime/event-bus.js';
 import { TicTacToeEngine } from './tictactoe.engine.js';
 import * as gameRepository from './game.repository.js';
 
@@ -88,6 +89,10 @@ const persistFinish = async (game, status) => {
     game.state.board
   );
 
+  // Notifies the realtime layer so presence can flip the players from
+  // `in_game` back to `online` in the lobby.
+  eventBus.emit(INTERNAL_EVENTS.GAME_ENDED, { game });
+
   return winner;
 };
 
@@ -123,6 +128,10 @@ export const createGame = async (playerXId, playerOId) => {
 
   activeGames.set(game.id, activeGame);
 
+  // Notifies the realtime layer so presence can flip both players to
+  // `in_game` right as the lobby match starts the game.
+  eventBus.emit(INTERNAL_EVENTS.GAME_STARTED, { game: activeGame });
+
   return activeGame;
 };
 
@@ -132,6 +141,36 @@ export const createGame = async (playerXId, playerOId) => {
  * @returns {Promise<object|null>} The game, or null if unknown.
  */
 export const getGame = async (gameId) => activeGames.get(gameId) ?? null;
+
+/**
+ * Reports whether a user is currently playing in an active (IN_PROGRESS) game.
+ * Used by presence and lobby to surface an "in game" status.
+ * @param {string} userId - The user id.
+ * @returns {boolean} True when the user participates in an active game.
+ */
+export const isUserInGame = (userId) => {
+  for (const game of activeGames.values()) {
+    if (game.state.status !== 'IN_PROGRESS') {
+      continue;
+    }
+    if (game.playerX.id === userId || game.playerO.id === userId) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * Lists every active (IN_PROGRESS) game a user participates in.
+ * @param {string} userId - The user id.
+ * @returns {Array<object>} The active games.
+ */
+export const getActiveGamesOf = (userId) =>
+  Array.from(activeGames.values()).filter(
+    (game) =>
+      game.state.status === 'IN_PROGRESS' &&
+      (game.playerX.id === userId || game.playerO.id === userId)
+  );
 
 /**
  * Handles a player's move.

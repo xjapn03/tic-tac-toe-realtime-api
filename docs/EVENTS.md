@@ -25,7 +25,7 @@ If the token is missing or invalid, the server rejects the connection with a `co
 
 | Event Name | Payload | Description |
 |---|---|---|
-| `users:online` | `{ users: Array<{id: string, username: string}> }` | Broadcasts the updated list of online users. **Rule:** Includes all connected users, INCLUDING the client itself; the client is responsible for filtering. Emitted to all when someone connects/disconnects, and to the newly connected socket. |
+| `users:online` | `{ users: Array<{id: string, username: string, status: 'online'\|'in_game'}> }` | Broadcasts the updated list of online users. **Rule:** Includes all connected users, INCLUDING the client itself; the client is responsible for filtering. Emitted to all when someone connects/disconnects, when a game starts/ends (status flip), and to the newly connected socket. |
 | `lobby:invite:received` | `{ inviteId: string, fromUsername: string }` | Notifies a user they received an invitation. |
 | `lobby:invite:declined` | `{ inviteId: string, toUsername: string }` | Notifies the inviter that their invitation was declined. |
 | `lobby:invite:expired` | `{ inviteId: string }` | Notifies both the inviter and invitee that a pending invitation has expired. |
@@ -39,6 +39,7 @@ The `error:event` uses the following error codes:
 * `UNAUTHORIZED`
 * `USER_OFFLINE`
 * `USER_BUSY`
+* `USER_IN_GAME`
 * `INVITE_NOT_FOUND`
 * `INVITE_EXPIRED`
 * `GAME_NOT_FOUND`
@@ -46,3 +47,5 @@ The `error:event` uses the following error codes:
 * `NOT_YOUR_TURN`
 * `INVALID_MOVE`
 * `GAME_FINISHED`
+
+`USER_BUSY` means the target (or inviter) already has a pending invitation. `USER_IN_GAME` means the target (or inviter) is currently playing an active game.

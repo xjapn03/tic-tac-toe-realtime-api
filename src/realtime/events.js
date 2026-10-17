@@ -31,6 +31,8 @@ export const EVENTS = Object.freeze({
 export const INTERNAL_EVENTS = Object.freeze({
   INVITE_EXPIRED: 'internal:invite:expired',
   LOBBY_MATCH: 'internal:lobby:match',
+  GAME_STARTED: 'internal:game:started',
+  GAME_ENDED: 'internal:game:ended',
 });
 
 /**
@@ -40,6 +42,7 @@ export const ERROR_CODES = Object.freeze({
   UNAUTHORIZED: 'UNAUTHORIZED',
   USER_OFFLINE: 'USER_OFFLINE',
   USER_BUSY: 'USER_BUSY',
+  USER_IN_GAME: 'USER_IN_GAME',
   INVITE_NOT_FOUND: 'INVITE_NOT_FOUND',
   INVITE_EXPIRED: 'INVITE_EXPIRED',
   GAME_NOT_FOUND: 'GAME_NOT_FOUND',
@@ -80,7 +83,7 @@ export const ERROR_CODES = Object.freeze({
 
 /**
  * @typedef {object} UsersOnlinePayload
- * @property {Array<{id: string, username: string}>} users - List of currently online users.
+ * @property {Array<{id: string, username: string, status: 'online'|'in_game'}>} users - List of currently online users with their presence status.
  */
 
 /**

@@ -225,4 +225,75 @@ describe('Gameplay over Socket.IO (integration)', function () {
 
     assert.equal((await rejoined).board[0], 'X');
   });
+
+  it('broadcasts in_game presence status while the game is active and online when it ends', async () => {
+    const watcher = openClient(await createUser('s'));
+    await watcher.connected;
+
+    // Presence broadcasts are one-shot events; a lazily attached listener can
+    // miss them between loop iterations. A persistent recording listener is
+    // the only race-free way to assert the lifecycle flips in order.
+    const seen = [];
+    const record = (payload) => seen.push(payload);
+    watcher.client.on(EVENTS.SERVER.USERS_ONLINE, record);
+
+    const game = await startGame();
+
+    /**
+     * Waits until at least one recorded broadcast shows the status match.
+     * @param {string} userId - The user to watch.
+     * @param {string} status - The status to wait for.
+     * @returns {Promise<void>} Resolves when seen.
+     */
+    const waitSeen = (userId, status) => new Promise((resolve) => {
+      const poll = setInterval(() => {
+        if (seen.some((payload) => payload.users.find((u) => u.id === userId && u.status === status))) {
+          clearInterval(poll);
+          resolve();
+        }
+      }, 25);
+    });
+    await Promise.all([
+      waitSeen(game.x.user.id, 'in_game'),
+      waitSeen(game.o.user.id, 'in_game'),
+    ]);
+
+    // End the game and confirm both players flip back to 'online'.
+    seen.length = 0;
+    game.o.client.emit(EVENTS.CLIENT.GAME_LEAVE, { gameId: game.gameId });
+    await next(game.x.client, EVENTS.SERVER.GAME_OVER);
+
+    await Promise.all([
+      waitSeen(game.o.user.id, 'online'),
+      waitSeen(game.x.user.id, 'online'),
+    ]);
+
+    const endPayload = seen.at(-1);
+    assert.deepEqual(
+      endPayload.users.filter(
+        (u) => u.id === game.x.user.id || u.id === game.o.user.id
+      ),
+      [
+        { id: game.x.user.id, username: game.x.user.username, status: 'online' },
+        { id: game.o.user.id, username: game.o.user.username, status: 'online' },
+      ]
+    );
+
+    watcher.client.off(EVENTS.SERVER.USERS_ONLINE, record);
+  });
+
+  it('rejects an invitation with USER_IN_GAME for a player in an active game', async () => {
+    const game = await startGame();
+
+    const outsiderUser = await createUser('s');
+
+    // Invite the O player, who is inside an active game. The error event goes
+    // to the inviter (the outsider client).
+    const inviter = openClient(outsiderUser);
+    await inviter.connected;
+    const error = next(inviter.client, EVENTS.SERVER.ERROR);
+    inviter.client.emit(EVENTS.CLIENT.LOBBY_INVITE, { toUserId: game.o.user.id });
+
+    assert.equal((await error).code, 'USER_IN_GAME');
+  });
 });

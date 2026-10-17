@@ -22,7 +22,7 @@ const emitError = (socket, error) => {
  * @returns {void}
  */
 export const registerLobbyHandlers = (io, socket, deps) => {
-  const { usersService, lobbyService, inviteTtlMs } = deps;
+  const { usersService, lobbyService, gameService, inviteTtlMs } = deps;
   const { id: userId, username } = socket.data.user;
 
   socket.on(EVENTS.CLIENT.LOBBY_INVITE, async ({ toUserId } = {}) => {
@@ -33,6 +33,20 @@ export const registerLobbyHandlers = (io, socket, deps) => {
 
       if (!usersService.isOnline(toUserId)) {
         return emitError(socket, { code: 'USER_OFFLINE', message: 'User is offline' });
+      }
+
+      if (gameService?.isUserInGame?.(userId)) {
+        return emitError(socket, {
+          code: 'USER_IN_GAME',
+          message: 'You are in a game',
+        });
+      }
+
+      if (gameService?.isUserInGame?.(toUserId)) {
+        return emitError(socket, {
+          code: 'USER_IN_GAME',
+          message: 'User is in a game',
+        });
       }
 
       if (lobbyService.findPendingFor(userId) || lobbyService.findPendingFor(toUserId)) {
