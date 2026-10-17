@@ -1,5 +1,6 @@
-import { EVENTS } from '../events.js';
+import { EVENTS, INTERNAL_EVENTS } from '../events.js';
 import { userRoom } from '../rooms.js';
+import { BOT_USER_ID, isBotId } from '../../config/bot.js';
 
 /**
  * Sends a generic error event to a single socket.
@@ -22,12 +23,34 @@ const emitError = (socket, error) => {
  * @returns {void}
  */
 export const registerLobbyHandlers = (io, socket, deps) => {
-  const { usersService, lobbyService, gameService, inviteTtlMs } = deps;
+  const { usersService, lobbyService, gameService, eventBus, inviteTtlMs } = deps;
   const { id: userId, username } = socket.data.user;
 
   socket.on(EVENTS.CLIENT.LOBBY_INVITE, async ({ toUserId } = {}) => {
     try {
       if (!toUserId || toUserId === userId) {
+        return;
+      }
+
+      // The CPU never accepts an invitation: skip the invite handshake and
+      // match the player straight into a game, reusing the same path as an
+      // accepted invitation (the game layer reacts to LOBBY_MATCH).
+      if (isBotId(toUserId)) {
+        if (gameService?.isUserInGame?.(userId)) {
+          return emitError(socket, { code: 'USER_IN_GAME', message: 'You are in a game' });
+        }
+
+        if (lobbyService.hasOutgoingInvitation(userId)) {
+          return emitError(socket, {
+            code: 'USER_BUSY',
+            message: 'You already have a pending invitation',
+          });
+        }
+
+        eventBus.emit(INTERNAL_EVENTS.LOBBY_MATCH, {
+          playerXId: userId,
+          playerOId: BOT_USER_ID,
+        });
         return;
       }
 

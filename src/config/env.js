@@ -15,4 +15,5 @@ export const config = {
   corsOrigin: process.env.CORS_ORIGIN || '*',
   logLevel: process.env.LOG_LEVEL || 'info',
   disconnectGraceMs: parseInt(process.env.DISCONNECT_GRACE_MS, 10) || 10000,
+  botMoveDelayMs: parseInt(process.env.BOT_MOVE_DELAY_MS, 10) || 400,
 };
