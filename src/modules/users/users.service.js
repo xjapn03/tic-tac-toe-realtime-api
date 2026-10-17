@@ -95,6 +95,26 @@ export const clearOnline = () => {
 };
 
 /**
+ * Resolves public profile data (id + username) for a set of database user ids.
+ * Used by the realtime layer to enrich invitation snapshots (the in-memory
+ * invitation store only keeps ids). Unknown ids are simply omitted.
+ * @param {Array<string>} ids - The user ids to resolve.
+ * @returns {Promise<Array<{id: string, username: string}>>} The resolved users.
+ */
+export const getUsersByIds = async (ids) => {
+  const uniqueIds = [...new Set(ids)].filter(Boolean);
+
+  if (uniqueIds.length === 0) {
+    return [];
+  }
+
+  return prisma.user.findMany({
+    where: { id: { in: uniqueIds } },
+    select: { id: true, username: true },
+  });
+};
+
+/**
  * Updates a user's username in the database and mirrors it on the in-memory
  * presence registry (via the internal USER_RENAMED event, handled by the
  * realtime layer, which also re-broadcasts the online list).
