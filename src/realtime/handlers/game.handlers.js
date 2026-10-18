@@ -4,19 +4,7 @@ import { config } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { BOT_USER_ID, isBotId } from '../../config/bot.js';
 import { chooseMove } from '../../modules/games/bot.strategy.js';
-
-/**
- * Sends a generic error event to a single socket.
- * @param {import('socket.io').Socket} socket - The target socket.
- * @param {Error & {code?: string}} error - The error to report.
- * @returns {void}
- */
-const emitError = (socket, error) => {
-  socket.emit(EVENTS.SERVER.ERROR, {
-    code: error.code ?? 'INTERNAL_ERROR',
-    message: error.message,
-  });
-};
+import { emitSocketError } from '../error.util.js';
 
 /**
  * Emits an event to both players of a game (all their sockets).
@@ -225,7 +213,7 @@ export const registerGameHandlers = (io, socket, deps) => {
         scheduleBotMove(io, gameService, game, botDelayMs);
       }
     } catch (error) {
-      emitError(socket, error);
+      emitSocketError(socket, error);
     }
   });
 
@@ -237,7 +225,7 @@ export const registerGameHandlers = (io, socket, deps) => {
 
       toPlayers(io, game, EVENTS.SERVER.GAME_OVER, overPayload(game));
     } catch (error) {
-      emitError(socket, error);
+      emitSocketError(socket, error);
     }
   });
 
@@ -246,11 +234,11 @@ export const registerGameHandlers = (io, socket, deps) => {
       const game = await gameService.getGame(gameId);
 
       if (!game) {
-        return emitError(socket, { code: 'GAME_NOT_FOUND', message: 'Game not found' });
+        return emitSocketError(socket, { code: 'GAME_NOT_FOUND', message: 'Game not found' });
       }
 
       if (game.playerX.id !== userId && game.playerO.id !== userId) {
-        return emitError(socket, { code: 'NOT_A_PLAYER', message: 'You are not a player in this game' });
+        return emitSocketError(socket, { code: 'NOT_A_PLAYER', message: 'You are not a player in this game' });
       }
 
       // The player is back: cancel their pending auto-forfeit.
@@ -269,7 +257,7 @@ export const registerGameHandlers = (io, socket, deps) => {
         socket.emit(EVENTS.SERVER.GAME_OVER, overPayload(game));
       }
     } catch (error) {
-      emitError(socket, error);
+      emitSocketError(socket, error);
     }
   });
 };

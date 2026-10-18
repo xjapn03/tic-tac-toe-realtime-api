@@ -41,10 +41,13 @@ export const registerPresenceHandlers = (io, socket, deps) => {
   const { id, username } = socket.data.user;
 
   deps.usersService.addOnline({ id, username }, socket.id);
+  // Feed the admin dashboard connection counters (one per socket).
+  deps.adminService?.recordConnection?.();
   broadcastOnline(io, deps);
 
   socket.on('disconnect', () => {
     deps.usersService.removeOnline(socket.id);
+    deps.adminService?.recordDisconnection?.();
     broadcastOnline(io, deps);
   });
 };

@@ -5,12 +5,18 @@ import { socketAuthMiddleware } from './socket.auth.middleware.js';
 import { registerPresenceHandlers, broadcastOnline } from './handlers/presence.handlers.js';
 import { registerLobbyHandlers } from './handlers/lobby.handlers.js';
 import { registerGameHandlers, startGameForMatch, emitGameOver } from './handlers/game.handlers.js';
+import {
+  registerAdminHandlers,
+  pushAdminMetrics,
+  startAdminMetrics,
+} from './handlers/admin.handlers.js';
 import { eventBus } from './event-bus.js';
 import { userRoom } from './rooms.js';
 import { EVENTS, INTERNAL_EVENTS } from './events.js';
 import * as usersService from '../modules/users/users.service.js';
 import * as lobbyService from '../modules/lobby/lobby.service.js';
 import * as gameService from '../modules/games/game.service.js';
+import * as adminService from '../modules/admin/admin.service.js';
 
 /**
  * The most recently created Socket.IO server. Internal EventBus listeners are
@@ -73,13 +79,21 @@ const ensureInternalListeners = () => {
     broadcastPresence();
   });
 
-  eventBus.on(INTERNAL_EVENTS.GAME_STARTED, broadcastPresence);
+  eventBus.on(INTERNAL_EVENTS.GAME_STARTED, () => {
+    broadcastPresence();
+    pushAdminMetrics();
+  });
   eventBus.on(INTERNAL_EVENTS.GAME_ENDED, ({ game, notifyPlayers } = {}) => {
     broadcastPresence();
+    pushAdminMetrics();
     if (notifyPlayers && currentIo) {
       emitGameOver(currentIo, game);
     }
   });
+
+  // A raised error (REST 5xx or socket error:event) refreshes the panel so the
+  // recent-errors list updates immediately, not only on the next interval tick.
+  eventBus.on(INTERNAL_EVENTS.ERROR_RAISED, () => pushAdminMetrics());
 };
 
 /**
@@ -104,11 +118,14 @@ export const createSocketServer = (httpServer, overrides = {}) => {
   currentIo = io;
   ensureInternalListeners();
 
+  // Periodic admin:metrics push to the admin room (skipped in tests).
+  startAdminMetrics(io);
+
   // Reject unauthenticated sockets before any handler runs.
   io.use(socketAuthMiddleware);
 
   // Shared dependencies injected into every handler registrar.
-  const deps = { usersService, lobbyService, gameService, eventBus, ...overrides };
+  const deps = { usersService, lobbyService, gameService, adminService, eventBus, ...overrides };
 
   io.on('connection', (socket) => {
     logger.debug(`Socket connected: ${socket.id} (user ${socket.data.user.username})`);
@@ -120,6 +137,12 @@ export const createSocketServer = (httpServer, overrides = {}) => {
     registerPresenceHandlers(io, socket, deps);
     registerLobbyHandlers(io, socket, deps);
     registerGameHandlers(io, socket, deps);
+    registerAdminHandlers(io, socket, deps);
+
+    // Presence changed: refresh the admin panel right away (the interval would
+    // otherwise lag by up to ADMIN_METRICS_INTERVAL_MS).
+    pushAdminMetrics(io);
+    socket.on('disconnect', () => pushAdminMetrics(io));
   });
 
   return io;
