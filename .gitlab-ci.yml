@@ -157,6 +157,7 @@ deploy_to_azure:
       DATABASE_URL=$DATABASE_URL
       JWT_SECRET=$JWT_SECRET
       CORS_ORIGIN=$CORS_ORIGIN
+      ADMIN_USERNAMES=$ADMIN_USERNAMES
       EOF
     - scp deploy.env "$AZURE_USER@$AZURE_HOST:/opt/capstone/.env"
     # Authenticate against the registry with the group deploy token, then pull and start.
