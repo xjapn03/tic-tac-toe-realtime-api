@@ -221,4 +221,25 @@ describe('CPU opponent over Socket.IO (integration)', function () {
     assert.equal(res.status, 200);
     assert.equal(res.body.leaderboard.some((entry) => entry.username === BOT_USERNAME), false);
   });
+
+  it('cancels the player\'s pending invitations when they play the CPU', async () => {
+    const humanUser = await createUser('cancel');
+    const inviteeUser = await createUser('target');
+    const human = openClient(humanUser);
+    const invitee = openClient(inviteeUser);
+    await Promise.all([human.connected, invitee.connected]);
+
+    // The human first invites a real user (outgoing invitation pending)...
+    const received = next(invitee.client, EVENTS.SERVER.LOBBY_INVITE_RECEIVED);
+    human.client.emit(EVENTS.CLIENT.LOBBY_INVITE, { toUserId: inviteeUser.id });
+    const { inviteId } = await received;
+
+    // ...then plays the CPU: the game starts and the pending invitation is
+    // cancelled, notifying the counterpart via lobby:invite:expired.
+    const expired = next(invitee.client, EVENTS.SERVER.LOBBY_INVITE_EXPIRED);
+    const { started } = await startBotGame(human);
+
+    assert.equal((await expired).inviteId, inviteId);
+    assert.equal(started.playerO, BOT_USERNAME);
+  });
 });
