@@ -18,6 +18,12 @@ The server exposes a CPU ("CPU") as a first-class opponent so a player can start
 - The CPU plays automatically after each human move, after a short delay (`BOT_MOVE_DELAY_MS`).
 - Games involving the CPU are **excluded from the scoreboard**.
 
+## Admin Dashboard
+The in-app admin panel (T-18) is fed by a dedicated channel, separate from the gameplay events.
+- Access is an allowlist of usernames (`ADMIN_USERNAMES`); a socket only receives admin data after emitting `admin:subscribe`, and only if its handshake username is allowlisted. Non-admins are silently ignored (they never join the admin room).
+- On subscribe the server joins the socket to a private `admin` room and immediately sends one `admin:metrics` snapshot. It then keeps pushing snapshots on a fixed interval (`ADMIN_METRICS_INTERVAL_MS`, default 5000 ms) and on every relevant event (game started/ended, error raised, socket connect/disconnect).
+- The payload exposes counts and recent errors only; it never contains `passwordHash`, tokens or request bodies. See `docs/API.md` (`GET /api/admin/stats`) for the exact shape.
+
 ## Client to Server (Emitted by Client)
 
 | Event Name | Payload | Description |
@@ -29,6 +35,8 @@ The server exposes a CPU ("CPU") as a first-class opponent so a player can start
 | `game:move` | `{ gameId: string, position: number }` | Plays a mark (X or O) at the specified board position (0-8). |
 | `game:leave` | `{ gameId: string }` | Abandons an ongoing game (forfeit). |
 | `game:rejoin` | `{ gameId: string }` | Requests to rejoin an ongoing game. The server responds only to the requesting socket with `game:state` (if active) or `game:over` (if finished). If not found or not a player: `error:event` with code `GAME_NOT_FOUND` or `NOT_A_PLAYER`. |
+| `admin:subscribe` | *(none)* | Asks to start receiving `admin:metrics`. Only honoured for allowlisted admins, who join the private `admin` room and get one immediate snapshot. |
+| `admin:unsubscribe` | *(none)* | Leaves the `admin` room and stops receiving `admin:metrics`. |
 
 ## Server to Client (Emitted by Server)
 
@@ -43,6 +51,7 @@ The server exposes a CPU ("CPU") as a first-class opponent so a player can start
 | `game:started` | `{ gameId: string, playerX: string, playerO: string }` | Emitted to both players when a game begins. **Rule:** ALWAYS followed by a `game:state` with the initial board and `currentTurn` (X starts). The client never assumes the initial state. |
 | `game:state` | `{ gameId: string, board: Array<string\|null>, currentTurn: string }` | Broadcasts the new game state after a move. |
 | `game:over` | `{ gameId: string, result: string, winner: string\|null }` | Emitted when a game ends (win, draw, or abandon), including the auto-forfeit scheduled after `DISCONNECT_GRACE_MS` when a player drops and never reconnects. |
+| `admin:metrics` | `{ generatedAt, users: { online, inGame, bots, list }, games: { active, list }, connections: { current, total }, events: { total, perMinute }, errors: { total, recent } }` | Periodic admin snapshot, sent **only to the `admin` room** (allowlisted admins that subscribed). Same shape as `GET /api/admin/stats`. |
 | `error:event` | `{ code: string, message: string }` | Generic error event sent to a specific client if an action fails. |
 
 ## Error Codes

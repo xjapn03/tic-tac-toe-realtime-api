@@ -2,19 +2,7 @@ import { EVENTS, INTERNAL_EVENTS } from '../events.js';
 import { userRoom } from '../rooms.js';
 import { logger } from '../../config/logger.js';
 import { BOT_USER_ID, isBotId } from '../../config/bot.js';
-
-/**
- * Sends a generic error event to a single socket.
- * @param {import('socket.io').Socket} socket - The target socket.
- * @param {Error & {code?: string}} error - The error to report.
- * @returns {void}
- */
-const emitError = (socket, error) => {
-  socket.emit(EVENTS.SERVER.ERROR, {
-    code: error.code ?? 'INTERNAL_ERROR',
-    message: error.message,
-  });
-};
+import { emitSocketError } from '../error.util.js';
 
 /**
  * Registers handlers for lobby functionality (invitations, matching).
@@ -38,7 +26,7 @@ export const registerLobbyHandlers = (io, socket, deps) => {
       // accepted invitation (the game layer reacts to LOBBY_MATCH).
       if (isBotId(toUserId)) {
         if (gameService?.isUserInGame?.(userId)) {
-          return emitError(socket, { code: 'USER_IN_GAME', message: 'You are in a game' });
+          return emitSocketError(socket, { code: 'USER_IN_GAME', message: 'You are in a game' });
         }
 
         // Playing the CPU cancels the player's outstanding invitations: the
@@ -54,18 +42,18 @@ export const registerLobbyHandlers = (io, socket, deps) => {
       }
 
       if (!usersService.isOnline(toUserId)) {
-        return emitError(socket, { code: 'USER_OFFLINE', message: 'User is offline' });
+        return emitSocketError(socket, { code: 'USER_OFFLINE', message: 'User is offline' });
       }
 
       if (gameService?.isUserInGame?.(userId)) {
-        return emitError(socket, {
+        return emitSocketError(socket, {
           code: 'USER_IN_GAME',
           message: 'You are in a game',
         });
       }
 
       if (gameService?.isUserInGame?.(toUserId)) {
-        return emitError(socket, {
+        return emitSocketError(socket, {
           code: 'USER_IN_GAME',
           message: 'User is in a game',
         });
@@ -91,7 +79,7 @@ export const registerLobbyHandlers = (io, socket, deps) => {
         fromUsername: username,
       });
     } catch (error) {
-      emitError(socket, error);
+      emitSocketError(socket, error);
     }
   });
 
@@ -133,7 +121,7 @@ export const registerLobbyHandlers = (io, socket, deps) => {
         })),
       });
     } catch (error) {
-      emitError(socket, error);
+      emitSocketError(socket, error);
     }
   });
 
@@ -143,7 +131,7 @@ export const registerLobbyHandlers = (io, socket, deps) => {
       // (T-08) reacts by creating the game and emitting game:started/game:state.
       await lobbyService.acceptInvitation(inviteId, userId);
     } catch (error) {
-      emitError(socket, error);
+      emitSocketError(socket, error);
     }
   });
 
@@ -156,7 +144,7 @@ export const registerLobbyHandlers = (io, socket, deps) => {
         toUsername: username,
       });
     } catch (error) {
-      emitError(socket, error);
+      emitSocketError(socket, error);
     }
   });
 };

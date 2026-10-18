@@ -1,13 +1,20 @@
 import prisma from '../../db/prisma.js';
 import { HttpError } from '../../utils/http-error.js';
+import { isAdminUsername } from '../../config/admin.js';
 import { hashPassword, verifyPassword, signToken } from './token.util.js';
 
 /**
- * Shape a database user for API responses, dropping sensitive fields.
+ * Shape a database user for API responses, dropping sensitive fields and
+ * exposing the derived `isAdmin` flag (from the ADMIN_USERNAMES allowlist) so
+ * the client can render and guard the admin dashboard.
  * @param {{id: string, username: string}} user - The persisted user.
- * @returns {{id: string, username: string}} The public user.
+ * @returns {{id: string, username: string, isAdmin: boolean}} The public user.
  */
-const toPublicUser = (user) => ({ id: user.id, username: user.username });
+const toPublicUser = (user) => ({
+  id: user.id,
+  username: user.username,
+  isAdmin: isAdminUsername(user.username),
+});
 
 /**
  * Registers a new user.

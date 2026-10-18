@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth } from '../auth/auth.middleware.js';
 import { signToken } from '../auth/token.util.js';
 import { validateUsername } from '../auth/auth.schemas.js';
+import { isAdminUsername } from '../../config/admin.js';
 import { listOnline, updateUsername, deleteAccount } from './users.service.js';
 
 const router = Router();
@@ -38,7 +39,7 @@ router.put('/me', requireAuth, async (req, res, next) => {
     const user = await updateUsername(req.user.id, username.trim());
 
     return res.status(200).json({
-      user,
+      user: { ...user, isAdmin: isAdminUsername(user.username) },
       token: signToken({ id: user.id, username: user.username }),
     });
   } catch (error) {

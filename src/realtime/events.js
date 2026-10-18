@@ -11,6 +11,8 @@ export const EVENTS = Object.freeze({
     GAME_MOVE: 'game:move',
     GAME_LEAVE: 'game:leave',
     GAME_REJOIN: 'game:rejoin',
+    ADMIN_SUBSCRIBE: 'admin:subscribe',
+    ADMIN_UNSUBSCRIBE: 'admin:unsubscribe',
   },
   SERVER: {
     USERS_ONLINE: 'users:online',
@@ -22,6 +24,7 @@ export const EVENTS = Object.freeze({
     GAME_STARTED: 'game:started',
     GAME_STATE: 'game:state',
     GAME_OVER: 'game:over',
+    ADMIN_METRICS: 'admin:metrics',
     ERROR: 'error:event',
   },
 });
@@ -37,6 +40,7 @@ export const INTERNAL_EVENTS = Object.freeze({
   GAME_STARTED: 'internal:game:started',
   GAME_ENDED: 'internal:game:ended',
   USER_RENAMED: 'internal:user:renamed',
+  ERROR_RAISED: 'internal:error:raised',
 });
 
 /**
@@ -146,4 +150,14 @@ export const ERROR_CODES = Object.freeze({
  * @property {string} gameId - ID of the game.
  * @property {string} result - 'X_WIN', 'O_WIN', 'DRAW' or 'ABANDON'.
  * @property {string|null} winner - Username of the winner, or null if draw.
+ */
+
+/**
+ * @typedef {object} AdminMetricsPayload
+ * @property {number} generatedAt - Epoch ms when the snapshot was built.
+ * @property {{online: number, inGame: number, bots: number, list: Array<{id: string, username: string, status: 'online'|'in_game', isBot?: boolean}>}} users - Presence summary. `online`/`inGame` count humans only; the CPU is in `list` with `isBot: true`.
+ * @property {{active: number, list: Array<{id: string, playerX: {id: string, username: string}, playerO: {id: string, username: string}, startedAt: string|Date, isBot: boolean}>}} games - Active games summary.
+ * @property {{current: number, total: number}} connections - Open sockets vs cumulative connections.
+ * @property {{total: number, perMinute: number}} events - Cumulative events and the current per-minute rate.
+ * @property {{total: number, recent: Array<{at: number, source: 'rest'|'socket', status: number|null, code: string|null, method: string|null, url: string|null, message: string|null}>}} errors - Error summary; never contains sensitive data.
  */
