@@ -20,6 +20,27 @@ por fuera del repo) para inspeccion rapida de contenedores y su ciclo de vida.
 monitoreo; la sincronizacion del juego ya la resuelve Socket.IO y en la
 sustentacion seria un desvio conceptual).
 
+## Panel de administrador in-app (T-18) vs el stack externo
+
+Ademas del stack Prometheus/Loki/Grafana (que observa la infraestructura desde
+afuera), el backend expone un **panel de administrador dentro de la propia
+aplicacion** (T-18, opcional #13). No lo reemplaza: son dos capas distintas.
+
+| Aspecto | Panel in-app (`/admin`) | Stack externo (Grafana) |
+|---|---|---|
+| Alcance | Estado vivo de **una** instancia del backend | Infraestructura completa (contenedores, host, retencion) |
+| Fuente de datos | Estado in-memory (`users.service`, `game.service`) + `eventBus` | Logs de winston via Promtail -> Loki; `node-exporter` -> Prometheus |
+| Transporte | WebSocket `admin:metrics` + `GET /api/admin/stats` | Scrapes/pull por HTTP |
+| Acceso | Allowlist `ADMIN_USERNAMES` (JWT + handshake) | UI de Grafana (credenciales propias) |
+| Historizacion | No (contadores por proceso, se reinician) | Si (series temporales y logs retenidos) |
+| Uso en sustentacion | Demostrar usuarios/partidas/errores en tiempo real desde la app | Analisis RED, CPU/RAM del host, correlacion de logs |
+
+El panel in-app reutiliza los mismos datos que ya mantiene el servidor (presencia
+y partidas activas) y un buffer circular de errores alimentado por el
+`errorHandler` de Express y por `error:event` de Socket.IO. Nunca expone datos
+sensibles (sin `passwordHash`, tokens ni cuerpos de request). Los contadores son
+por proceso: para series historicas la fuente sigue siendo Loki/Prometheus.
+
 ## Levantar el stack
 
 ```bash
