@@ -16,7 +16,11 @@
     "format": "prettier --write 'src/**/*.{js,json}'",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
-    "prisma:deploy": "prisma migrate deploy"
+    "prisma:deploy": "prisma migrate deploy",
+    "seed": "prisma db seed"
+  },
+  "prisma": {
+    "seed": "node prisma/seed.js"
   },
   "license": "MIT",
   "devDependencies": {

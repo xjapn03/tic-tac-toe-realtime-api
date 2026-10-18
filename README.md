@@ -217,7 +217,21 @@ self-contained `scripts/tls-capture-demo.sh` que genera el pcap con el
 2. Copia y edita `.env`: `cp .env.example .env`
 3. Levanta una base de datos Postgres (o usa el docker-compose parcial).
 4. Corre migraciones: `npm run prisma:deploy` (o `npm run prisma:migrate` en desarrollo)
-5. Ejecuta el entorno dev: `npm run dev`
+5. Siembra usuarios de prueba: `npm run seed`
+6. Ejecuta el entorno dev: `npm run dev`
+
+#### Usuarios de prueba (`npm run seed`)
+
+El seed (`prisma/seed.js`) crea dos cuentas idempotentes para probar la app:
+
+| Usuario | Contraseña | Rol |
+|---|---|---|
+| `admin` | `Admin123!` | Administrador (ve el panel `/admin`) |
+| `player` | `Player123!` | Usuario normal |
+
+> El rol **no** vive en la base de datos: se deriva de la allowlist `ADMIN_USERNAMES`
+> del backend. Para que `admin` vea el panel, el `.env` debe incluir
+> `ADMIN_USERNAMES=admin` (así viene en `.env.example`). Credenciales **solo locales**.
 
 ### Docker (Producción Simulada)
 1. Genera los certificados TLS: `sh infra/certs/generate-certs.sh`
