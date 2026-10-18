@@ -370,7 +370,9 @@ gitGraph
 - [x] Dockerización, proxy inverso Nginx (TLS) y **despliegue en Azure**.
 - [x] Pipelines de CI/CD (GitLab) + runner self-managed en la VM.
 - [x] Handlers realtime de presencia (`users:online`), lobby (invitaciones) y juego (`game:move` / `game:leave` / `game:rejoin`) (T-06 / T-07 / T-08).
-- [ ] **(Pendiente)** UI del juego (T-09) y vista de Scoreboard (T-11B) en el frontend.
+- [x] Jugador CPU / bot server-side (`isBot`, `bot.service` + `bot.strategy`) — opcional **#11 (T-17)**; partidas contra el bot, excluidas del ranking.
+- [x] Dashboard admin in-app: REST `GET /api/admin/stats` + realtime `admin:subscribe`/`admin:metrics`, con allowlist `ADMIN_USERNAMES` — opcional **#13 (T-18)**.
+- [x] UI del juego (T-09) y vista de Scoreboard (T-11B) en el frontend (repo `redes2-capstone-frontend`).
 - [ ] **(Pendiente)** Pruebas E2E multijugador (T-13) y análisis Wireshark (T-14).
 
 ## Despliegue (Azure)

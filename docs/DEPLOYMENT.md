@@ -46,7 +46,9 @@ flowchart LR
 
 ## Variables CI/CD (proyecto backend, environment_scope `production`)
 
-`AZURE_HOST`, `AZURE_USER`, `AZURE_SSH_KEY` (env_var con la clave multilínea), `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGIN`, `FRONTEND_REGISTRY_IMAGE`, `REGISTRY_DEPLOY_USER`, `REGISTRY_DEPLOY_TOKEN`.
+`AZURE_HOST`, `AZURE_USER`, `AZURE_SSH_KEY` (env_var con la clave multilínea), `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGIN`, `ADMIN_USERNAMES`, `FRONTEND_REGISTRY_IMAGE`, `REGISTRY_DEPLOY_USER`, `REGISTRY_DEPLOY_TOKEN`. (Opcional: `FRONTEND_IMAGE_TAG` para fijar un tag en el rollback.)
+
+> **`ADMIN_USERNAMES` es obligatoria para el panel admin in-app (T-18).** Es una allowlist separada por comas (p. ej. `admin,juan`). El job `deploy_to_azure` la escribe en `/opt/capstone/.env`. Si la variable **no está definida** en CI/CD, el `.env` queda con la lista **vacía** y **ningún** usuario podrá entrar a `/admin` (el backend responde `403`). Verifícala antes de cada despliegue.
 
 > `AZURE_SSH_KEY` se crea como **env_var** (no File): se comprobó que como variable *File* el archivo llegaba vacío al job. El job la escribe con `printf '%s\n' "$AZURE_SSH_KEY" > ~/.ssh/deploy_key`.
 
