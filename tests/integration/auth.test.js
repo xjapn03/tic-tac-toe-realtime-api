@@ -60,8 +60,9 @@ describe('Auth REST API (integration)', function () {
       // Assert
       assert.equal(res.status, 201);
       assert.equal(typeof res.body.token, 'string');
-      assert.deepEqual(Object.keys(res.body.user).sort(), ['id', 'username']);
+      assert.deepEqual(Object.keys(res.body.user).sort(), ['id', 'isAdmin', 'username']);
       assert.equal(res.body.user.username, username);
+      assert.equal(res.body.user.isAdmin, false);
       assert.equal(res.body.user.passwordHash, undefined);
 
       const decoded = verifyToken(res.body.token);
@@ -187,7 +188,7 @@ describe('Auth REST API (integration)', function () {
 
       // Assert
       assert.equal(res.status, 200);
-      assert.deepEqual(res.body, { user: { id: user.id, username } });
+      assert.deepEqual(res.body, { user: { id: user.id, username, isAdmin: false } });
     });
 
     it('should return 401 when the Authorization header is missing', async function () {

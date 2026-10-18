@@ -129,7 +129,7 @@ describe('PUT /api/users/me (integration)', function () {
       .send({ username: newName });
 
     assert.equal(res.status, 200);
-    assert.deepEqual(res.body.user, { id: dbUser.id, username: newName });
+    assert.deepEqual(res.body.user, { id: dbUser.id, username: newName, isAdmin: false });
     assert.ok(res.body.token);
 
     const decoded = verifyToken(res.body.token);

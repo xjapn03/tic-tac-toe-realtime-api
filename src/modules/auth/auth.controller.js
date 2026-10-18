@@ -1,6 +1,7 @@
 import { register, login } from './auth.service.js';
 import { validateRegisterPayload, validateLoginPayload } from './auth.schemas.js';
 import { HttpError } from '../../utils/http-error.js';
+import { isAdminUsername } from '../../config/admin.js';
 
 /**
  * Handles user registration request.
@@ -60,7 +61,7 @@ export const getMeHandler = async (req, res, next) => {
   try {
     const { id, username } = req.user;
 
-    return res.status(200).json({ user: { id, username } });
+    return res.status(200).json({ user: { id, username, isAdmin: isAdminUsername(username) } });
   } catch (error) {
     return next(error);
   }
