@@ -4,7 +4,7 @@ import { logger } from '../../config/logger.js';
 import { ERROR_CODES, INTERNAL_EVENTS } from '../../realtime/events.js';
 import { eventBus } from '../../realtime/event-bus.js';
 import { TicTacToeEngine } from './tictactoe.engine.js';
-import { BOT_USER_ID } from '../../config/bot.js';
+import { BOT_USER_ID, isBotId } from '../../config/bot.js';
 import { ensureBotUser } from './bot.service.js';
 import * as gameRepository from './game.repository.js';
 
@@ -127,6 +127,7 @@ export const createGame = async (playerXId, playerOId) => {
     id: game.id,
     playerX: { id: playerX.id, username: playerX.username },
     playerO: { id: playerO.id, username: playerO.username },
+    startedAt: game.startedAt,
     state,
   };
 
@@ -187,6 +188,22 @@ export const getActiveGamesOf = (userId) =>
       game.state.status === 'IN_PROGRESS' &&
       (game.playerX.id === userId || game.playerO.id === userId)
   );
+
+/**
+ * Lists every active (IN_PROGRESS) game with its players, sanitized for the
+ * admin dashboard. Bot games are flagged so the panel can tell them apart.
+ * @returns {Array<{id: string, playerX: {id: string, username: string}, playerO: {id: string, username: string}, startedAt: Date|undefined, isBot: boolean}>} The active games.
+ */
+export const listActiveGames = () =>
+  Array.from(activeGames.values())
+    .filter((game) => game.state.status === 'IN_PROGRESS')
+    .map((game) => ({
+      id: game.id,
+      playerX: { id: game.playerX.id, username: game.playerX.username },
+      playerO: { id: game.playerO.id, username: game.playerO.username },
+      startedAt: game.startedAt,
+      isBot: isBotId(game.playerO.id),
+    }));
 
 /**
  * Handles a player's move.
