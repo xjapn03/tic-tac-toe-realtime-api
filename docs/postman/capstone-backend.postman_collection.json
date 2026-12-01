@@ -1,0 +1,1109 @@
+{
+  "info": {
+    "_postman_id": "3dcc29ea-658a-412d-acb6-79eccb391c3f",
+    "name": "Redes2 Capstone · Backend API",
+    "description": {
+      "content": "## Redes2 Capstone · Backend API (Tic-Tac-Toe)\n\nColección exhaustiva de pruebas manuales y automatizables del backend Express + Socket.IO\ndel capstone de \"Redes de Computadoras 2\" (Jala University).\n\n### Puesta en marcha\n1. Importa `capstone-backend.postman_collection.json` y\n   `capstone-backend.postman_environment.json` (File → Import).\n2. Selecciona el environment **Capstone Backend · Local** en la esquina superior derecha.\n3. Levanta la API:\n\n        cp .env.example .env\n        npm install\n        npm run prisma:deploy      # o npm run prisma:migrate en desarrollo\n        npm run dev                # escucha en http://localhost:3000\n\n4. Ejecuta las requests o lanza todo con el **Collection Runner** (limpia el historial de\n   variables antes si quieres partir de cero).\n\n### Estado por carpeta\n| Carpeta | Issue | Estado |\n|---------|-------|--------|\n| 00 · Sanity | — | ✅ `GET /health` |\n| 01 · Auth | T-02B | ✅ implementado y verificado (register, login, me, 400/401) |\n| 02 · Users | T-06 | ✅ `GET /api/users/online` (requireAuth) |\n| 03 · Games | T-10 | ✅ historial y detalle (requireAuth) |\n| 04 · Scoreboard | T-11A | ✅ `GET /api/scoreboard` (público) |\n| 05 · Realtime Socket.IO | T-05…T-08 | ✅ handshake engine.io; flujo completo vía `scripts/socket-smoke.mjs` |\n\n### Variables\n| Variable | Vive en | Para qué |\n|----------|---------|----------|\n| `baseUrl` | environment | URL base de la API |\n| `password` / `wrongPassword` | environment | Credenciales de prueba |\n| `gameId` | environment | Id de partida manual (placeholders de games) |\n| `token`, `userId`, `username`, `registerUsername`, `tamperedToken` | colección | Las escriben los scripts de auth |\n\n> **Importante:** las variables que escriben los scripts viven en la **colección** y no en el\n> environment. Postman prioriza environment sobre colección, así que duplicarlas en el\n> environment dejaría `token` vacío y rompería el encadenamiento.\n\n### Encadenamiento del flujo de auth\n`01 · Register (201)` genera un username único (`px{{$timestamp}}`) y guarda\n`token`, `userId` y `username`; los requests siguientes los reutilizan para probar el\nhappy path (login, me) y los errores (duplicado, validaciones, credenciales y tokens).\n\n### Estado\nTodos los endpoints del backend están implementados: la colección corre entera en verde\ncon el servidor levantado. El único flujo que no cubre Postman es el de Socket.IO\nautenticado (protocolo sobre WebSocket): se prueba con `scripts/socket-smoke.mjs`, descrito\nen la sección **Probar los sockets** del README principal.\n\n### Ver también\n- `docs/API.md` — contrato REST.\n- `docs/EVENTS.md` — contrato de eventos WebSocket.\n- `docs/postman/README.md` — guía de uso, variables y mantenimiento de esta colección.\n- `scripts/socket-smoke.mjs` — demo end-to-end del flujo por sockets.",
+      "type": "text/markdown"
+    },
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "00 · Sanity",
+      "description": "Comprobaciones mínimas de disponibilidad del servidor.\n\n- `GET /health` está implementado en `src/app.js`.\n- Si esta carpeta falla, el resto de la colección no tiene sentido: revisa que el\n  servidor esté arriba (`npm run dev`) y que `baseUrl` apunte al puerto correcto.\n",
+      "item": [
+        {
+          "name": "00 · Health check (200)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Liveness probe usado por Docker/Compose y por el CI.\n\n**Contrato:** `200 { \"status\": \"OK\" }`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Body is { status: \"OK\" }', function () {",
+                  "  pm.expect(pm.response.json()).to.eql({ status: \"OK\" });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 · Auth (T-02B) · IMPLEMENTADO",
+      "description": "Flujo REST completo de autenticación: register, login, me y el middleware `requireAuth`.\nImplementado en `src/modules/auth/` y verificado contra PostgreSQL.\n\n### Orden de ejecución\n1. `01 · Register (201)` genera un username único y guarda `token`, `userId`, `username`.\n2. `02`-`12` reutilizan esas variables (login, me y los errores 400/401).\n\nEjecuta la carpeta completa con el **Collection Runner**; todas las aserciones deben pasar.\n\n### Casos cubiertos\n| # | Caso | Esperado |\n|---|------|----------|\n| 01 | registro válido | `201` con `{ token, user }` |\n| 02 | username duplicado | `400 Username already taken` |\n| 03 | sin password | `400 Password is required` |\n| 04 | username corto | `400` regla 3-20 |\n| 05 | body vacío | `400 Username is required` |\n| 06 | login válido | `200` con `{ token, user }` |\n| 07 | password incorrecto | `401 Invalid credentials` |\n| 08 | usuario inexistente | `401 Invalid credentials` |\n| 09 | `/me` con Bearer válido | `200 { user }` |\n| 10-12 | sin token / inválido / alterado | `401 Unauthorized` |\n\n> `passwordHash` nunca aparece en las respuestas: se valida explícitamente en 01, 06 y 09.\n> El caso \"token expirado\" vive en los tests unitarios (no hay acceso al secreto en Postman).\n",
+      "item": [
+        {
+          "name": "01 · Register (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Crea un usuario nuevo y devuelve un JWT (auto-login).\n\n**Contrato (docs/API.md):** `201 { token, user: { id, username } }`.\n\n- Genera un `username` único por ejecución (`px{{$timestamp}}`, 12 caracteres) porque\n  las reglas de T-02B exigen `^[A-Za-z0-9_]{3,20}$`.\n- Guarda `token`, `userId`, `username` y `registerUsername` para encadenar el resto\n  de requests (Login, Me y los placeholders de users/games).\n- `passwordHash` nunca debe aparecer en la respuesta.\n",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{registerUsername}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Username único por run: ^[A-Za-z0-9_]{3,20}$ -> \"px\" + 10 dígitos = 12 caracteres.",
+                  "pm.collectionVariables.set('registerUsername', pm.variables.replaceIn('px{{$timestamp}}'));",
+                  "console.log('[postman] registerUsername =', pm.collectionVariables.get('registerUsername'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 201 Created', function () {",
+                  "  pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "pm.test('Body is JSON with exactly { token, user }', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.all.keys('token', 'user');",
+                  "  pm.expect(body.token).to.be.a('string').and.not.empty;",
+                  "  pm.expect(body.user).to.be.an('object');",
+                  "});",
+                  "",
+                  "pm.test('user exposes only { id, username } (never passwordHash)', function () {",
+                  "  const { user } = pm.response.json();",
+                  "  pm.expect(Object.keys(user)).to.have.members(['id', 'username']);",
+                  "  pm.expect(user.id).to.be.a('string').and.not.empty;",
+                  "  pm.expect(user.username).to.eql(pm.collectionVariables.get('registerUsername'));",
+                  "});",
+                  "",
+                  "pm.test('Responds in under 2000 ms (bcrypt hashing included)', function () {",
+                  "  pm.expect(pm.response.responseTime).to.be.below(2000);",
+                  "});",
+                  "",
+                  "// Encadena las siguientes requests de la carpeta.",
+                  "const registered = pm.response.json();",
+                  "pm.collectionVariables.set('token', registered.token);",
+                  "pm.collectionVariables.set('userId', registered.user.id);",
+                  "pm.collectionVariables.set('username', registered.user.username);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 · Register · username duplicado (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Reutiliza el `registerUsername` del request `01 · Register (201)` para disparar la\nviolación de unicidad (Prisma `P2002`) que el service traduce a `400`.\n\n**Contrato:** `400 { \"error\": \"Username already taken\" }`.\n\n> Debe ejecutarse **después** del request 01 dentro del mismo run.\n",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{registerUsername}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Este request depende del 01: reutiliza el mismo username a propósito.",
+                  "if (!pm.collectionVariables.get('registerUsername')) {",
+                  "  console.warn('[postman] registerUsername vacío: ejecuta primero el request 01 (Register).');",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test('Body is { error: \"Username already taken\" }', function () {",
+                  "  pm.expect(pm.response.json()).to.eql({ error: 'Username already taken' });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 · Register · falta el password (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Validación de campos obligatorios (`auth.schemas.js`).\n\n**Contrato:** `400 { \"error\": \"Password is required\" }`.\n",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"pxnopass{{$timestamp}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test('Body is { error: \"Password is required\" }', function () {",
+                  "  pm.expect(pm.response.json()).to.eql({ error: 'Password is required' });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "04 · Register · username inválido (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Las reglas de username son 3-20 caracteres y `[A-Za-z0-9_]` (`auth.schemas.js`).\nAquí se envía un username de 2 caracteres.\n\n**Contrato:** `400 { \"error\": \"Username must be between 3 and 20 characters\" }`.\n",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"ab\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test('Error message describes the username rule', function () {",
+                  "  pm.expect(pm.response.json().error).to.eql('Username must be between 3 and 20 characters');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "05 · Register · body vacío (400)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Body `{}`: el validador corta antes de tocar la base de datos.\n\n**Contrato:** `400 { \"error\": \"Username is required\" }`.\n",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 400 Bad Request', function () {",
+                  "  pm.response.to.have.status(400);",
+                  "});",
+                  "",
+                  "pm.test('Body is { error: \"Username is required\" }', function () {",
+                  "  pm.expect(pm.response.json()).to.eql({ error: 'Username is required' });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "06 · Login (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Autentica al usuario creado en el request 01 y refresca `token` / `userId`.\n\n**Contrato (docs/API.md):** `200 { token, user: { id, username } }`.\n\n> Depende del request `01 · Register (201)` para tener `registerUsername` y `password`.\n",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{registerUsername}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('registerUsername')) {",
+                  "  console.warn('[postman] registerUsername vacío: ejecuta primero el request 01 (Register).');",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Body is JSON with exactly { token, user }', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.all.keys('token', 'user');",
+                  "  pm.expect(body.token).to.be.a('string').and.not.empty;",
+                  "});",
+                  "",
+                  "pm.test('user exposes only { id, username }', function () {",
+                  "  const { user } = pm.response.json();",
+                  "  pm.expect(Object.keys(user)).to.have.members(['id', 'username']);",
+                  "  pm.expect(user.username).to.eql(pm.collectionVariables.get('registerUsername'));",
+                  "});",
+                  "",
+                  "pm.test('user.id matches the registered user', function () {",
+                  "  const { user } = pm.response.json();",
+                  "  const expectedId = pm.collectionVariables.get('userId');",
+                  "  pm.expect(user.id).to.be.a('string').and.not.empty;",
+                  "  if (expectedId) {",
+                  "    pm.expect(user.id).to.eql(expectedId);",
+                  "  }",
+                  "});",
+                  "",
+                  "// Refresca las variables con el token de este login (lo usan Me y los placeholders).",
+                  "const session = pm.response.json();",
+                  "pm.collectionVariables.set('token', session.token);",
+                  "pm.collectionVariables.set('userId', session.user.id);",
+                  "pm.collectionVariables.set('username', session.user.username);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "07 · Login · password incorrecto (401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Credenciales inválidas: el service responde `401` sin revelar si el usuario existe.\n\n**Contrato:** `401 { \"error\": \"Invalid credentials\" }`.\n",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"{{registerUsername}}\",\n  \"password\": \"{{wrongPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "});",
+                  "",
+                  "pm.test('Body is { error: \"Invalid credentials\" }', function () {",
+                  "  pm.expect(pm.response.json()).to.eql({ error: 'Invalid credentials' });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "08 · Login · usuario inexistente (401)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Usuario que no existe en la base de datos: misma respuesta `401` que un password\nincorrecto, para no filtrar qué usernames están registrados.\n\nEl username se genera con `{{$randomInt}}` para no colisionar nunca.\n",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"ghost{{$randomInt}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "});",
+                  "",
+                  "pm.test('Body is { error: \"Invalid credentials\" }', function () {",
+                  "  pm.expect(pm.response.json()).to.eql({ error: 'Invalid credentials' });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "09 · Me (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "description": "Perfil del usuario autenticado. `requireAuth` valida el Bearer token, inyecta\n`req.user` y el handler responde solo con `{ id, username }`.\n\n**Contrato (docs/API.md):** `200 { user: { id, username } }`.\n\n> Usa el `token` guardado por `01 · Register` o `06 · Login`.\n"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('token')) {",
+                  "  console.warn('[postman] token vacío: ejecuta primero el request 01 (Register) o 06 (Login).');",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Body is exactly { user: { id, username } }', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.all.keys('user');",
+                  "  pm.expect(Object.keys(body.user)).to.have.members(['id', 'username']);",
+                  "});",
+                  "",
+                  "pm.test('Id matches the authenticated session', function () {",
+                  "  const { user } = pm.response.json();",
+                  "  const expectedId = pm.collectionVariables.get('userId');",
+                  "  if (expectedId) {",
+                  "    pm.expect(user.id).to.eql(expectedId);",
+                  "  }",
+                  "});",
+                  "",
+                  "pm.test('Does not leak passwordHash', function () {",
+                  "  pm.expect(pm.response.json().user).to.not.have.property('passwordHash');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "10 · Me · sin token (401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "description": "Sin cabecera `Authorization`. `requireAuth` responde `401` antes de llegar al handler.\n\n**Contrato:** `401 { \"error\": \"Unauthorized\" }`.\n\n> Desactiva temporalmente la cabecera `Authorization` heredada de la carpeta si la defines ahí.\n"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "});",
+                  "",
+                  "pm.test('Body is { error: \"Unauthorized\" }', function () {",
+                  "  pm.expect(pm.response.json()).to.eql({ error: 'Unauthorized' });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "11 · Me · token inválido (401)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer not.a.real.token"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "description": "Token con formato incorrecto: `jsonwebtoken.verify` lanza y `requireAuth` responde\n`401 { \"error\": \"Unauthorized\" }` (sin filtrar el motivo).\n\n**Contrato:** `401 { \"error\": \"Unauthorized\" }`.\n"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "});",
+                  "",
+                  "pm.test('Body is { error: \"Unauthorized\" }', function () {",
+                  "  pm.expect(pm.response.json()).to.eql({ error: 'Unauthorized' });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "12 · Me · token alterado (401)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tamperedToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "description": "Toma el token válido guardado en `{{token}}` y altera los últimos 5 caracteres de la\nfirma: la verificación criptográfica (HMAC) debe fallar con `401`.\n\nCubre el caso \"token manipulado\" del middleware sin necesidad de firmar un JWT a mano.\nEl caso \"token expirado\" está cubierto por los tests unitarios del repo\n(`tests/unit/auth/auth.middleware.test.js`), porque aquí no se dispone del secreto.\n"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Altera la firma del token en memoria para esta request.",
+                  "const currentToken = pm.collectionVariables.get('token') || '';",
+                  "pm.collectionVariables.set('tamperedToken', currentToken.slice(0, -5) + 'abcde');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "});",
+                  "",
+                  "pm.test('Body is { error: \"Unauthorized\" }', function () {",
+                  "  pm.expect(pm.response.json()).to.eql({ error: 'Unauthorized' });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 · Users · IMPLEMENTADO",
+      "description": "`GET /api/users/online` (protegido con `requireAuth`) devuelve los usuarios conectados por WebSocket desde el registro de presencia en memoria (`src/modules/users/users.service.js`).\n\n**Contrato:** `200 { users: [{ id, username }] }`. La lista refleja las conexiones Socket.IO activas, así que normalmente estará vacía salvo que haya clientes conectados (ver la guía **Probar los sockets** del README principal).",
+      "item": [
+        {
+          "name": "01 · Online (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/users/online",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "online"
+              ]
+            },
+            "description": "Lista de usuarios online. Requiere el `token` guardado en la carpeta de Auth.\n\n**Contrato:** `200 { users: [...] }`; cada entrada expone solo `{ id, username }`."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('token')) {",
+                  "  console.warn('[postman] token vacío: ejecuta primero 01 · Register o 06 · Login en la carpeta de Auth.');",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Body is { users: [...] }', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.all.keys('users');",
+                  "  pm.expect(body.users).to.be.an('array');",
+                  "});",
+                  "",
+                  "pm.test('Each online user exposes only { id, username }', function () {",
+                  "  pm.response.json().users.forEach(function (u) {",
+                  "    pm.expect(Object.keys(u)).to.have.members(['id', 'username']);",
+                  "    pm.expect(u.id).to.be.a('string').and.not.empty;",
+                  "    pm.expect(u.username).to.be.a('string').and.not.empty;",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 · Online · sin token (401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/users/online",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "users",
+                "online"
+              ]
+            },
+            "description": "Sin cabecera `Authorization`. `requireAuth` responde `401` antes del handler.\n\n**Contrato:** `401 { \"error\": \"Unauthorized\" }`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "});",
+                  "",
+                  "pm.test('Body is { error: \"Unauthorized\" }', function () {",
+                  "  pm.expect(pm.response.json()).to.eql({ error: 'Unauthorized' });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 · Games · IMPLEMENTADO",
+      "description": "Historial y detalle de partidas (`src/modules/games/game.routes.js`), protegidos con `requireAuth`.\n\n**Contrato:** `GET /api/games/history` → `200 { games: [...] }`; `GET /api/games/:id` → `200 { game: {...} }` o `404 { error: \"Game not found\" }`.\n\n> El detalle necesita un `{{gameId}}` real: con el `gameId` vacío del environment la ruta responde `404` (caso cubierto aquí). Juega una partida por sockets para obtener uno.",
+      "item": [
+        {
+          "name": "01 · History (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/games/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "games",
+                "history"
+              ]
+            },
+            "description": "Partidas del usuario autenticado (como X u O), más reciente primero.\n\n**Contrato:** `200 { games: [...] }`."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('token')) {",
+                  "  console.warn('[postman] token vacío: ejecuta primero 01 · Register o 06 · Login en la carpeta de Auth.');",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Body is { games: [...] }', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.all.keys('games');",
+                  "  pm.expect(body.games).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "02 · History · sin token (401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/games/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "games",
+                "history"
+              ]
+            },
+            "description": "Sin `Authorization`. `requireAuth` responde `401`.\n\n**Contrato:** `401 { \"error\": \"Unauthorized\" }`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 401 Unauthorized', function () {",
+                  "  pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "03 · Detail · gameId desconocido (404)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/games/{{gameId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "games",
+                "{{gameId}}"
+              ]
+            },
+            "description": "Con el `{{gameId}}` vacío (o inexistente) la ruta responde `404`.\n\n**Contrato:** `404 { error: \"Game not found\" }` cuando el id no existe.\n\n> Define un `gameId` real en el environment para ver el `200 { game: {...} }`."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get('gameId') && !pm.environment.get('gameId')) {",
+                  "  console.warn('[postman] gameId vacío: define una partida real para probar el 200.');",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 404 (unknown gameId)', function () {",
+                  "  pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 · Scoreboard · IMPLEMENTADO",
+      "description": "Ranking global (`src/modules/scoreboard/scoreboard.service.js`). Endpoint **público** (sin `requireAuth`).\n\n**Contrato:** `200 { leaderboard: [{ username, wins }] }` ordenado por `wins` descendente. Lista vacía `[]` si todavía no hay victorias.",
+      "item": [
+        {
+          "name": "01 · Scoreboard (200)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/scoreboard",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "scoreboard"
+              ]
+            },
+            "description": "Leaderboard global público.\n\n**Contrato:** `200 { leaderboard: [{ username, wins }] }`."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Body is { leaderboard: [...] }', function () {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.all.keys('leaderboard');",
+                  "  pm.expect(body.leaderboard).to.be.an('array');",
+                  "});",
+                  "",
+                  "pm.test('Each entry is { username, wins }', function () {",
+                  "  pm.response.json().leaderboard.forEach(function (row) {",
+                  "    pm.expect(Object.keys(row)).to.have.members(['username', 'wins']);",
+                  "    pm.expect(row.username).to.be.a('string').and.not.empty;",
+                  "    pm.expect(row.wins).to.be.a('number');",
+                  "  });",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 · Realtime Socket.IO · IMPLEMENTADO",
+      "description": "El servidor Socket.IO está montado en `src/server.js` (`createSocketServer`).\n\nEsta request comprueba el **handshake HTTP de engine.io** — el transporte que Socket.IO negocia antes de subir a WebSocket: `GET /socket.io/?EIO=4&transport=polling` → `200` con un `sid`.\n\n> El flujo autenticado (handshake con JWT, `users:online`, invitaciones y partida) no se prueba a gusto en Postman porque Socket.IO es un protocolo sobre WebSocket. Usa `scripts/socket-smoke.mjs` y la guía **Probar los sockets** del README.",
+      "item": [
+        {
+          "name": "Handshake engine.io (polling)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/socket.io/?EIO=4&transport=polling",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "socket.io",
+                "?EIO=4&transport=polling"
+              ]
+            },
+            "description": "Handshake inicial de engine.io en modo polling (HTTP long-polling).\n\n**Esperado:** `200` y un cuerpo con `sid` (id de sesión del transporte). Si esto responde `404`, Socket.IO no está montado en el servidor."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status code is 200 OK', function () {",
+                  "  pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Body carries the engine.io session id', function () {",
+                  "  pm.expect(pm.response.text()).to.include('sid');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "userId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "username",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "registerUsername",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "tamperedToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "password",
+      "value": "secretpassword",
+      "type": "string"
+    },
+    {
+      "key": "wrongPassword",
+      "value": "wrongpassword",
+      "type": "string"
+    }
+  ]
+}

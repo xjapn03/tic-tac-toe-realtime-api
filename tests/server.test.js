@@ -1,16 +1,16 @@
-const request = require('supertest');
-const assert = require('assert')
-const app = require('../server');
+import request from 'supertest';
+import assert from 'assert';
+import app from '../src/app.js';
 
-describe('GET /', () => {
-  it('responds responds to the world', async function() {
+describe('GET /health', () => {
+  it('responds with OK status', async function() {
     const res = await request(app)
-      .get('/')
+      .get('/health')
       .set('Accept', 'application/json');
 
     assert.equal(res.status, 200);
     assert.equal(res.type, 'application/json');
-    assert.equal(res.body.message, 'Hello World!');
+    assert.equal(res.body.status, 'OK');
   });
 });
 

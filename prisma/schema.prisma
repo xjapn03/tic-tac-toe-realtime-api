@@ -1,0 +1,42 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id           String   @id @default(uuid())
+  username     String   @unique
+  passwordHash String
+  isBot        Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  // Relations
+  gamesAsX Game[] @relation("PlayerX")
+  gamesAsO Game[] @relation("PlayerO")
+  gamesWon Game[] @relation("GameWinner")
+}
+
+model Game {
+  id        String    @id @default(uuid())
+  playerXId String
+  playerOId String
+  winnerId  String?
+  status    String    // IN_PROGRESS, FINISHED, ABANDONED
+  result    String?   // X_WIN, O_WIN, DRAW, ABANDON
+  board     Json      // Stores the state of the board
+  startedAt DateTime  @default(now())
+  endedAt   DateTime?
+
+  // Relations
+  playerX User  @relation("PlayerX", fields: [playerXId], references: [id], onDelete: Cascade)
+  playerO User  @relation("PlayerO", fields: [playerOId], references: [id], onDelete: Cascade)
+  winner  User? @relation("GameWinner", fields: [winnerId], references: [id], onDelete: Cascade)
+
+  // Indexes for ranking and fast lookups
+  @@index([winnerId])
+  @@index([status])
+}
